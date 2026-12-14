@@ -10,10 +10,14 @@
      class="flex items-center justify-between rounded-lg px-3 py-2 transition {{ 'bg-slate-800 text-white' if current.startswith('users') else 'text-slate-300 hover:bg-slate-800/60 hover:text-white' }}">
     <span>Usuarios</span>
   </a>
+  <a href="{{ url_for('ports.index') }}"
+     class="flex items-center justify-between rounded-lg px-3 py-2 transition {{ 'bg-slate-800 text-white' if current.startswith('ports') else 'text-slate-300 hover:bg-slate-800/60 hover:text-white' }}">
+    <span>Puertos</span>
+  </a>
   {% endif %}
   <span class="flex items-center justify-between rounded-lg px-3 py-2 text-slate-500" aria-disabled="true">
-    <span>Puertos</span>
-    <span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wide">fase 2</span>
+    <span>Listas de IP</span>
+    <span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wide">fase 3</span>
   </span>
   <span class="flex items-center justify-between rounded-lg px-3 py-2 text-slate-500" aria-disabled="true">
     <span>Listas de IP</span>

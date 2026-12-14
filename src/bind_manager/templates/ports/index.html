@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Puertos · bind-manager{% endblock %}
+{% block content %}
+<div class="space-y-6" x-data="{ formOpen: {{ 'true' if error else 'false' }} }">
+
+  <header class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">Puertos publicados</h1>
+      <p class="mt-1 text-sm text-slate-400">
+        Servicios en loopback publicados por el proxy-engine. El motor es un proceso independiente.
+      </p>
+    </div>
+    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+      {% if engine.alive %}
+      <span class="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs text-emerald-200">
+        <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+        motor activo · pid {{ engine.pid }} · {{ engine.listening }}/{{ engine.total }}
+      </span>
+      {% else %}
+      <span class="inline-flex w-fit items-center gap-2 rounded-full border border-amber-500/40 bg-amber-950/40 px-3 py-1 text-xs text-amber-200">
+        <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+        motor detenido
+      </span>
+      {% endif %}
+      <button type="button" @click="formOpen = !formOpen"
+              class="w-full rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 sm:w-auto">
+        Nuevo binding
+      </button>
+    </div>
+  </header>
+
+  <section x-show="formOpen" x-cloak class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <h2 class="text-sm font-semibold text-slate-200">Crear binding</h2>
+
+    {% if error %}
+    <p class="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-100" role="alert">
+      {{ error }}
+    </p>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('ports.create') }}" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label for="name" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Nombre</label>
+        <input id="name" name="name" type="text" required minlength="3" maxlength="32"
+               pattern="[a-z0-9][a-z0-9._-]{2,31}" value="{{ form.name }}" autocomplete="off" placeholder="web-interna"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+      </div>
+      <div>
+        <label for="local_host" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Host local</label>
+        <input id="local_host" name="local_host" type="text" required value="{{ form.local_host }}"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 font-mono text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+        <p class="mt-1 text-xs text-slate-500">Solo loopback: 127.0.0.1 o ::1.</p>
+      </div>
+      <div>
+        <label for="local_port" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Puerto local</label>
+        <input id="local_port" name="local_port" type="number" required min="1" max="65535" value="{{ form.local_port }}"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+      </div>
+      <div>
+        <label for="public_host" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Host público</label>
+        <input id="public_host" name="public_host" type="text" required value="{{ form.public_host }}"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 font-mono text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+        <p class="mt-1 text-xs text-slate-500">0.0.0.0 publica en todas las interfaces.</p>
+      </div>
+      <div>
+        <label for="public_port" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Puerto público</label>
+        <input id="public_port" name="public_port" type="number" required min="1" max="65535" value="{{ form.public_port }}"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+        <p class="mt-1 text-xs text-slate-500">Puertos &lt;1024 requieren CAP_NET_BIND_SERVICE en el motor.</p>
+      </div>
+      <div class="sm:col-span-2 xl:col-span-3">
+        <label for="note" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Nota (opcional)</label>
+        <input id="note" name="note" type="text" maxlength="200" value="{{ form.note }}" placeholder="Qué servicio es y quién lo usa"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+      </div>
+      <div class="flex justify-end gap-2 sm:col-span-2 xl:col-span-3">
+        <button type="button" @click="formOpen = false"
+                class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-slate-500 hover:text-white">
+          Cancelar
+        </button>
+        <button type="submit"
+                class="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400">
+          Crear binding
+        </button>
+      </div>
+    </form>
+  </section>
+
+  {% include "ports/_list.html" %}
+</div>
+{% endblock %}

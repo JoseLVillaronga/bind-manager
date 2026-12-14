@@ -1,0 +1,91 @@
+"""Motor de proxy: reconciliación contra MongoDB."""
+
+from __future__ import annotations
+
+import asyncio
+import socket
+
+from bind_manager.proxy.engine import ProxyEngine
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_engine_arranca_y_detiene_bindings(db):
+    public_port = _free_port()
+    inserted = db.port_bindings.insert_one(
+        {
+            "name": "echo",
+            "local_host": "127.0.0.1",
+            "local_port": _free_port(),
+            "public_host": "127.0.0.1",
+            "public_port": public_port,
+            "protocol": "tcp",
+            "enabled": True,
+        }
+    )
+    binding_id = str(inserted.inserted_id)
+
+    async def scenario():
+        engine = ProxyEngine(db, poll_seconds=1)
+        await engine.reconcile_once()
+        assert list(engine.listeners) == [binding_id]
+
+        state = db.proxy_bindings_state.find_one({"_id": binding_id})
+        assert state is not None
+        assert state["listening"] is True
+        assert state["error"] is None
+
+        engine_state = db.proxy_engine_state.find_one({"_id": "engine"})
+        assert engine_state["listening"] == 1
+        assert engine_state["total"] == 1
+
+        db.port_bindings.update_one({"_id": inserted.inserted_id}, {"$set": {"enabled": False}})
+        await engine.reconcile_once()
+        assert engine.listeners == {}
+        assert db.proxy_bindings_state.find_one({"_id": binding_id}) is None
+
+        await engine.shutdown()
+        stopped = db.proxy_engine_state.find_one({"_id": "engine"})
+        assert stopped["stopped"] is True
+        assert stopped["listening"] == 0
+
+    asyncio.run(scenario())
+
+
+def test_engine_registra_error_de_bind(db):
+    occupied = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    occupied.bind(("127.0.0.1", 0))
+    occupied.listen()
+    port = int(occupied.getsockname()[1])
+    inserted = db.port_bindings.insert_one(
+        {
+            "name": "ocupado",
+            "local_host": "127.0.0.1",
+            "local_port": _free_port(),
+            "public_host": "127.0.0.1",
+            "public_port": port,
+            "protocol": "tcp",
+            "enabled": True,
+        }
+    )
+    binding_id = str(inserted.inserted_id)
+
+    async def scenario():
+        engine = ProxyEngine(db, poll_seconds=1, retry_seconds=60)
+        await engine.reconcile_once()
+        assert engine.listeners == {}
+        state = db.proxy_bindings_state.find_one({"_id": binding_id})
+        assert state is not None
+        assert state["listening"] is False
+        error = state["error"].lower()
+        assert "address already in use" in error or "errno 98" in error
+        await engine.shutdown()
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        occupied.close()

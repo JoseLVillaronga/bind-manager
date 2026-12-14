@@ -31,6 +31,11 @@ PURGE=0
 UNIT_TEMPLATE="$REPO_DIR/deploy/systemd/bind-manager-web.service.in"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 
+INSTALL_PROXY=1
+PROXY_SERVICE_NAME="bind-manager-proxy"
+PROXY_UNIT_TEMPLATE="$REPO_DIR/deploy/systemd/bind-manager-proxy.service.in"
+PROXY_UNIT_PATH="/etc/systemd/system/${PROXY_SERVICE_NAME}.service"
+
 info() { printf '==> %s\n' "$*"; }
 warn() { printf 'AVISO: %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -49,7 +54,8 @@ Opciones de install:
   --user NOMBRE      Usuario de sistema (por defecto bindmanager)
   --service NOMBRE   Nombre de la unidad (por defecto bind-manager-web)
   --env-source RUTA  .env de origen (por defecto ./.env del repositorio)
-  --no-start         Instala y habilita, sin arrancar el servicio
+  --no-start         Instala y habilita, sin arrancar los servicios
+  --no-proxy         Instala solo la GUI, sin el motor de proxy
 
 Opciones de uninstall:
   --purge            Elimina también APP_DIR y el usuario de sistema
@@ -71,6 +77,7 @@ parse_args() {
       --service) SERVICE_NAME="${2:?Falta valor para --service}"; shift ;;
       --env-source) ENV_SOURCE="${2:?Falta valor para --env-source}"; shift ;;
       --no-start) START_SERVICE=0 ;;
+      --no-proxy) INSTALL_PROXY=0 ;;
       --purge) PURGE=1 ;;
       -h | --help) usage; exit 0 ;;
       *) die "Opción desconocida: $1 (usa --help)" ;;
@@ -100,6 +107,9 @@ validate_inputs() {
   esac
   [ -f "$REPO_DIR/pyproject.toml" ] || die "No se encontró pyproject.toml en $REPO_DIR"
   [ -f "$UNIT_TEMPLATE" ] || die "No se encontró la plantilla $UNIT_TEMPLATE"
+  if [ "$INSTALL_PROXY" -eq 1 ]; then
+    [ -f "$PROXY_UNIT_TEMPLATE" ] || die "No se encontró la plantilla $PROXY_UNIT_TEMPLATE"
+  fi
   command -v systemctl >/dev/null || die "systemd no disponible en este host"
   command -v rsync >/dev/null || die "rsync no instalado (apt install rsync)"
   command -v getent >/dev/null || die "getent no disponible"
@@ -216,6 +226,19 @@ render_unit() {
   fi
 }
 
+render_proxy_unit() {
+  info "Generando unidad $PROXY_UNIT_PATH"
+  sed \
+    -e "s|@APP_DIR@|$APP_DIR|g" \
+    -e "s|@VENV_DIR@|$APP_DIR/venv|g" \
+    -e "s|@ENV_FILE@|$APP_DIR/.env|g" \
+    -e "s|@SERVICE_USER@|$SERVICE_USER|g" \
+    -e "s|@SERVICE_GROUP@|$SERVICE_USER|g" \
+    "$PROXY_UNIT_TEMPLATE" >"$PROXY_UNIT_PATH"
+  chmod 0644 "$PROXY_UNIT_PATH"
+  chown root:root "$PROXY_UNIT_PATH"
+}
+
 health_check() {
   command -v curl >/dev/null || {
     warn "curl no instalado; se omite el healthcheck."
@@ -273,6 +296,22 @@ start_service() {
   die "El servicio no quedó activo. Revisa el log anterior."
 }
 
+start_proxy() {
+  info "Arrancando $PROXY_SERVICE_NAME"
+  systemctl restart "$PROXY_SERVICE_NAME"
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    sleep 1
+    if systemctl is-active --quiet "$PROXY_SERVICE_NAME"; then
+      info "Motor de proxy activo"
+      return 0
+    fi
+  done
+  systemctl --no-pager --full status "$PROXY_SERVICE_NAME" || true
+  journalctl -u "$PROXY_SERVICE_NAME" -n 30 --no-pager || true
+  die "El motor de proxy no quedó activo. Revisa el log anterior."
+}
+
 print_summary() {
   local port
   port="$(sed -n 's/^APP_PORT=//p' "$APP_DIR/.env" | head -1)"
@@ -290,6 +329,10 @@ Instalación completada.
   Desinstalar: sudo $SCRIPT_DIR/install.sh uninstall [--purge]
 
 EOF
+  if [ "$INSTALL_PROXY" -eq 1 ]; then
+    printf '  Motor      : %s (TCP relay)\n' "$PROXY_SERVICE_NAME"
+    printf '  Logs motor : journalctl -u %s -f\n' "$PROXY_SERVICE_NAME"
+  fi
 }
 
 uninstall_service() {
@@ -297,6 +340,12 @@ uninstall_service() {
   systemctl stop "$SERVICE_NAME" 2>/dev/null || true
   systemctl disable "$SERVICE_NAME" 2>/dev/null || true
   rm -f "$UNIT_PATH"
+
+  info "Parando y deshabilitando $PROXY_SERVICE_NAME"
+  systemctl stop "$PROXY_SERVICE_NAME" 2>/dev/null || true
+  systemctl disable "$PROXY_SERVICE_NAME" 2>/dev/null || true
+  rm -f "$PROXY_UNIT_PATH"
+
   systemctl daemon-reload
   if [ "$PURGE" -eq 1 ]; then
     [ "$APP_DIR" != "/" ] || die "APP_DIR inválido"
@@ -330,12 +379,21 @@ main() {
       validate_config
       fix_permissions
       render_unit
+      if [ "$INSTALL_PROXY" -eq 1 ]; then
+        render_proxy_unit
+      fi
       systemctl daemon-reload
       systemctl enable "$SERVICE_NAME" >/dev/null
+      if [ "$INSTALL_PROXY" -eq 1 ]; then
+        systemctl enable "$PROXY_SERVICE_NAME" >/dev/null
+      fi
       if [ "$START_SERVICE" -eq 1 ]; then
         start_service
+        if [ "$INSTALL_PROXY" -eq 1 ]; then
+          start_proxy
+        fi
       else
-        info "Servicio habilitado sin arrancar (--no-start)."
+        info "Servicios habilitados sin arrancar (--no-start)."
       fi
       print_summary
       ;;

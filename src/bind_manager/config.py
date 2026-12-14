@@ -46,6 +46,10 @@ class Config:
     cookie_secure: bool
     login_max_attempts: int
     login_lockout_seconds: int
+    proxy_poll_seconds: int
+    proxy_connect_timeout: int
+    proxy_max_connections: int
+    proxy_retry_seconds: int
 
 
 def _required(env: Mapping[str, str], key: str) -> str:
@@ -135,6 +139,10 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         cookie_secure=_boolean(source, "APP_COOKIE_SECURE"),
         login_max_attempts=_integer(source, "LOGIN_MAX_ATTEMPTS", 5, 1, 100),
         login_lockout_seconds=_integer(source, "LOGIN_LOCKOUT_SECONDS", 900, 30, 86400),
+        proxy_poll_seconds=_integer(source, "PROXY_POLL_SECONDS", 2, 1, 60),
+        proxy_connect_timeout=_integer(source, "PROXY_CONNECT_TIMEOUT", 5, 1, 60),
+        proxy_max_connections=_integer(source, "PROXY_MAX_CONNECTIONS", 100, 1, 10000),
+        proxy_retry_seconds=_integer(source, "PROXY_RETRY_SECONDS", 30, 5, 3600),
     )
 
 

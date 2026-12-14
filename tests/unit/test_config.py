@@ -36,6 +36,15 @@ def test_config_valida_campos_y_defaults():
     assert cfg.login_max_attempts == 5
     assert cfg.login_lockout_seconds == 900
     assert cfg.cookie_secure is False
+    assert cfg.proxy_poll_seconds == 2
+    assert cfg.proxy_connect_timeout == 5
+    assert cfg.proxy_max_connections == 100
+    assert cfg.proxy_retry_seconds == 30
+
+
+def test_proxy_poll_invalido_falla():
+    with pytest.raises(ConfigError, match="PROXY_POLL_SECONDS"):
+        load_config(env(PROXY_POLL_SECONDS="0"))
 
 
 def test_local_net_admite_lista_cidr():

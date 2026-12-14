@@ -52,11 +52,13 @@ def create_app(config: Config | None = None, db=None) -> Flask:
         app.logger.warning("storage.indexes omitidos: MongoDB no disponible al arrancar")
 
     from bind_manager.auth.routes import bp as auth_bp
+    from bind_manager.bindings.routes import bp as ports_bp
     from bind_manager.dashboard.routes import bp as dashboard_bp
     from bind_manager.users.routes import bp as users_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(users_bp)
+    app.register_blueprint(ports_bp)
     app.register_blueprint(dashboard_bp)
 
     app.add_url_rule("/healthz", "healthz", _healthz, methods=["GET"])

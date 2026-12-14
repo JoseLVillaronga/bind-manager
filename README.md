@@ -3,16 +3,17 @@
 GUI web para gestionar servicios publicados desde `127.0.0.1` hacia `0.0.0.0`
 mediante un proxy reverso transparente.
 
-**Estado: fase 1.** GUI con autenticación de `admin` y de cuentas normales,
-guard de red para `admin`, gestión de usuarios y auditoría. El proxy-engine es
-un proceso independiente (fase 2) y comparte únicamente MongoDB con la GUI.
+**Estado: fase 2.** GUI con autenticación de `admin` y de cuentas normales,
+guard de red para `admin`, gestión de usuarios, auditoría y publicación de
+puertos con un motor de relay independiente. Solo MongoDB se comparte entre
+ambos procesos.
 
 Roles:
 
 | Rol | Acceso |
 |---|---|
-| `admin` | Dashboard y gestión de usuarios. Solo desde `LOCAL_NET`. |
-| `user` | Solo dashboard. Sin gestión de cuentas. |
+| `admin` | Dashboard, gestión de usuarios y de puertos. Solo desde `LOCAL_NET`. |
+| `user` | Solo dashboard. |
 
 ## Arquitectura en una frase
 
@@ -20,12 +21,12 @@ Dos procesos, una base de datos:
 
 | Proceso | Responsabilidad | Tecnología |
 |---|---|---|
-| `web` | GUI, autenticación, CRUD de usuarios | Gunicorn (`gthread`) + Flask |
-| `proxy-engine` (fase 2) | Sockets públicos y relay por puerto | Proceso único supervisado (systemd) |
+| `web` | GUI, autenticación, CRUD de usuarios y bindings | Gunicorn (`gthread`) + Flask |
+| `proxy-engine` | Listeners TCP públicos y relay por binding | Proceso único asyncio (systemd) |
 | `mongod` | Estado compartido | MongoDB |
 
-Regla: el proxy **nunca** corre dentro de Gunicorn. El filtrado de IPs debe
-ejecutarse en el relay, que es quien ve la IP real del cliente.
+Regla: el proxy **nunca** corre dentro de Gunicorn. El filtrado de IPs se
+ejecutará en el relay, que es quien ve la IP real del cliente (fase 3).
 
 ## Requisitos
 
@@ -62,15 +63,31 @@ Producción (Gunicorn):
 
 ```bash
 gunicorn -c deploy/gunicorn.conf.py wsgi:app
+python -m bind_manager.proxy
 ```
+
+## Publicar un puerto
+
+1. El servicio escucha en loopback. Compruébalo con `ss -ltnp | grep 127.0.0.1:8000`.
+2. GUI → **Puertos** → **Nuevo binding**: nombre, `127.0.0.1`, `8000`, `0.0.0.0`, `18080`.
+3. El motor lee MongoDB cada `PROXY_POLL_SECONDS` y abre el listener público.
+4. Estado del binding:
+   - `publicado`: listener abierto y backend accesible.
+   - `error`: la causa aparece en la tarjeta (puerto ocupado, permisos, etc.).
+   - `motor detenido`: no hay heartbeat reciente del proxy-engine.
+
+El motor es un proceso aparte. En producción se supervisa con systemd; en
+desarrollo se arranca con `python -m bind_manager.proxy`.
 
 ## Instalación como servicio (systemd)
 
-Instalador idempotente. No sobrescribe un `.env` existente.
+Instalador idempotente. Instala la GUI y el motor de proxy. No sobrescribe un
+`.env` existente.
 
 ```bash
 sudo deploy/install.sh install
 sudo deploy/install.sh install --no-start
+sudo deploy/install.sh install --no-proxy   # solo GUI
 deploy/install.sh status
 sudo deploy/install.sh uninstall            # conserva /opt/bind-manager y .env
 sudo deploy/install.sh uninstall --purge    # elimina también código, usuario y .env
@@ -83,11 +100,12 @@ Qué hace `install`:
 3. Crea el venv e instala dependencias con `pip`.
 4. Instala `.env` con permisos `0640 root:bindmanager`.
 5. Valida la configuración con el mismo cargador de la aplicación (fail-fast).
-6. Genera `/etc/systemd/system/bind-manager-web.service` desde la plantilla.
+6. Genera las unidades `bind-manager-web.service` y `bind-manager-proxy.service`.
 7. Habilita y arranca; comprueba `/healthz` si `curl` está disponible.
 
-Opciones: `--app-dir`, `--user`, `--service`, `--env-source`, `--no-start`.
-Para actualizar: `sudo deploy/install.sh install` (reinicia el servicio).
+Opciones: `--app-dir`, `--user`, `--service`, `--env-source`, `--no-start`,
+`--no-proxy`.
+Para actualizar: `sudo deploy/install.sh install` (reinicia los servicios).
 
 Precondiciones del host: `python3-venv`, `rsync`, `systemd` y red para `pip`.
 Con `APP_PORT < 1024` la unidad ya concede `CAP_NET_BIND_SERVICE`; si usas un
@@ -110,6 +128,10 @@ enciérralo entre comillas dobles: systemd y python-dotenv las eliminan.
 | `APP_COOKIE_SECURE` | no (`false`) | `true` solo con HTTPS |
 | `LOGIN_MAX_ATTEMPTS` | no (5) | Fallos antes del bloqueo temporal |
 | `LOGIN_LOCKOUT_SECONDS` | no (900) | Duración del bloqueo |
+| `PROXY_POLL_SECONDS` | no (2) | Frecuencia de reconciliación del motor |
+| `PROXY_CONNECT_TIMEOUT` | no (5) | Timeout al conectar al backend local |
+| `PROXY_MAX_CONNECTIONS` | no (100) | Conexiones simultáneas por binding |
+| `PROXY_RETRY_SECONDS` | no (30) | Reintento tras fallo de bind |
 | `MONGO_USER` / `MONGO_PASS` | sí | Credenciales MongoDB |
 | `MONGO_HOST` | sí | `host[:puerto]` |
 | `MONGO_DB` | sí | Base de datos |
@@ -117,7 +139,7 @@ enciérralo entre comillas dobles: systemd y python-dotenv las eliminan.
 
 Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exacto.
 
-## Seguridad aplicada en fase 1
+## Seguridad aplicada
 
 - `admin` vive en el entorno, no en MongoDB: no se puede borrar ni filtrar su hash.
 - El nombre `admin` está reservado y el CRUD lo rechaza.
@@ -130,7 +152,12 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
   en MongoDB, consistente entre workers y sin bloquear a otros usuarios del NAT).
 - CSRF en todos los `POST`.
 - Contraseñas de usuarios con hash scrypt (`werkzeug.security`).
-- Eventos de login y guard de red en `audit_log`.
+- Eventos de login, guard de red y cambios de bindings en `audit_log`.
+- El motor corre como usuario de sistema sin privilegios. `CAP_NET_BIND_SERVICE`
+  solo se concede para publicar puertos < 1024.
+- `local_host` debe ser loopback; se rechazan bindings a sí mismos y el uso del
+  puerto de la GUI como puerto público.
+- El relay limita conexiones simultáneas y aplica timeout al backend.
 
 ## Solución de problemas
 
@@ -148,6 +175,16 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
 - **`Control server error: Permission denied`:** Gunicorn intenta usar
   `$HOME/.gunicorn`. Arranca con `XDG_RUNTIME_DIR` escribible o usa la unidad
   systemd, que ya crea `/run/bind-manager-web`.
+- **Motor detenido:** `systemctl status bind-manager-proxy` y
+  `journalctl -u bind-manager-proxy -n 50 --no-pager`.
+- **Binding en `error` con `address already in use`:** otro proceso usa el puerto
+  público. Cambia el puerto o detén el proceso.
+- **`Permission denied` en el motor:** el puerto público es < 1024. Usa >= 1024
+  o concede `CAP_NET_BIND_SERVICE` (la unidad ya lo hace).
+- **La conexión se cierra al instante:** el backend local no escucha o rechazó la
+  conexión. Comprueba `ss -ltn` y el estado del binding.
+- **El cambio tarda en aplicarse:** el motor reconcilia cada
+  `PROXY_POLL_SECONDS`. Revisa el heartbeat en el dashboard.
 
 ## Tests
 
@@ -165,6 +202,8 @@ src/bind_manager/
 ├── storage.py         # índices MongoDB
 ├── auth/              # login, intentos, guard
 ├── users/             # repositorio, servicio, rutas
+├── bindings/          # modelo, servicio, repositorio y rutas de puertos
+├── proxy/             # motor asyncio, relay y entrypoint
 ├── dashboard/
 ├── net/               # CIDR y resolución de IP real
 ├── audit/             # audit_log

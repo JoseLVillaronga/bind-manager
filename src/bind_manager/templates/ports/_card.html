@@ -1,0 +1,38 @@
+<article data-binding-card="{{ item.binding.name }}" class="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <p class="truncate font-medium text-slate-100">{{ item.binding.name }}</p>
+      <p class="mt-0.5 truncate font-mono text-xs text-slate-500">
+        {{ item.binding.local_host }}:{{ item.binding.local_port }}
+        → {{ item.binding.public_host }}:{{ item.binding.public_port }}/{{ item.binding.protocol }}
+      </p>
+      {% if item.binding.get('note') %}
+      <p class="mt-1 text-xs text-slate-400">{{ item.binding.note }}</p>
+      {% endif %}
+    </div>
+    <span class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] {{ item.status.tone }}">
+      {{ item.status.label }}
+    </span>
+  </div>
+
+  {% if item.status.error %}
+  <p class="mt-2 truncate rounded-lg border border-rose-500/30 bg-rose-950/40 px-2 py-1 font-mono text-[11px] text-rose-200"
+     title="{{ item.status.error }}">{{ item.status.error }}</p>
+  {% endif %}
+
+  <div class="mt-4 flex flex-wrap gap-2 text-xs">
+    <button type="button"
+            hx-post="{{ url_for('ports.toggle', name=item.binding.name) }}"
+            hx-target="closest [data-binding-card]" hx-swap="outerHTML"
+            class="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 transition hover:border-sky-500/50 hover:text-white">
+      {{ 'Desactivar' if item.binding.get('enabled', True) else 'Activar' }}
+    </button>
+    <button type="button"
+            hx-post="{{ url_for('ports.delete', name=item.binding.name) }}"
+            hx-target="closest [data-binding-card]" hx-swap="outerHTML swap:150ms"
+            hx-confirm="¿Eliminar el binding {{ item.binding.name }}?"
+            class="rounded-lg border border-rose-500/30 px-3 py-1.5 text-rose-200 transition hover:border-rose-400/60 hover:text-rose-100">
+      Eliminar
+    </button>
+  </div>
+</article>
