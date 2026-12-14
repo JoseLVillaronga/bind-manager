@@ -18,6 +18,7 @@ def test_installer_existe_y_es_seguro():
     assert text.startswith("#!/usr/bin/env bash")
     assert "set -Eeuo pipefail" in text
     assert "/home/" not in text
+    assert "--force-reinstall" in text
 
 
 def test_unit_es_plantilla_parametrizada():

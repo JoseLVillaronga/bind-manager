@@ -143,11 +143,22 @@ ensure_venv() {
   info "Instalando bind-manager y dependencias"
   "$APP_DIR/venv/bin/python" -m pip install --quiet --upgrade "$APP_DIR" \
     || die "pip install falló. Revisa la red o PIP_INDEX_URL y reintenta."
+  info "Refrescando el paquete instalado"
+  "$APP_DIR/venv/bin/python" -m pip install --quiet --force-reinstall --no-deps "$APP_DIR" \
+    || die "No se pudo refrescar el paquete en $APP_DIR/venv."
 }
 
 verify_install() {
+  local pkg_dir rel
   "$APP_DIR/venv/bin/python" -c 'import bind_manager, flask, gunicorn, pymongo' >/dev/null 2>&1 \
     || die "Dependencias incompletas en $APP_DIR/venv. Revisa la salida de pip."
+  pkg_dir="$("$APP_DIR/venv/bin/python" -c 'import os, bind_manager; print(os.path.dirname(bind_manager.__file__))')" \
+    || die "No se pudo localizar bind_manager en $APP_DIR/venv."
+  for rel in config.py auth/routes.py templates/auth/login.html; do
+    if ! cmp -s "$APP_DIR/src/bind_manager/$rel" "$pkg_dir/$rel"; then
+      die "El paquete instalado no coincide con $APP_DIR/src ($rel). Ejecuta de nuevo el instalador."
+    fi
+  done
 }
 
 install_env_file() {
