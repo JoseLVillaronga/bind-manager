@@ -1,0 +1,45 @@
+"""Manejo de CSRF y cabeceras HTTP."""
+
+from __future__ import annotations
+
+from bind_manager import create_app
+
+
+def test_csrf_en_login_muestra_mensaje_util(config, db):
+    app = create_app(config=config, db=db)
+    response = app.test_client().post(
+        "/login", data={"username": "admin", "password": "x" * 10}
+    )
+    assert response.status_code == 400
+    body = response.get_data(as_text=True)
+    assert "bloqueó las cookies" in body
+    assert "Bad Request" not in body
+
+
+def test_csrf_en_ruta_protegida_muestra_pagina_400(config, db):
+    app = create_app(config=config, db=db)
+    response = app.test_client().post("/ports", data={})
+    assert response.status_code == 400
+    assert "Token CSRF" in response.get_data(as_text=True)
+
+
+def test_cabeceras_de_seguridad_y_no_store(client):
+    response = client.get("/login")
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "same-origin"
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_estaticos_conservan_su_cache(client):
+    response = client.get("/static/css/app.css")
+    assert response.status_code == 200
+    assert response.headers.get("Cache-Control") != "no-store"
+
+
+def test_cookie_de_sesion_es_httponly_y_lax(client):
+    response = client.get("/login")
+    cookie = response.headers.get("Set-Cookie", "")
+    assert "HttpOnly" in cookie
+    assert "SameSite=Lax" in cookie
+    assert "Secure" not in cookie

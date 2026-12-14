@@ -1,0 +1,13 @@
+{% extends "base_plain.html" %}
+{% block title %}Solicitud inválida · bind-manager{% endblock %}
+{% block content %}
+<section class="rounded-2xl border border-amber-500/30 bg-amber-950/30 p-6 text-center sm:p-8">
+  <p class="text-xs uppercase tracking-widest text-amber-300">400</p>
+  <h1 class="mt-2 text-lg font-semibold text-amber-50">Solicitud inválida</h1>
+  <p class="mt-2 text-sm text-amber-100/80">{{ reason or 'La solicitud no es válida.' }}</p>
+  <a href="{{ url_for('root') }}"
+     class="mt-6 inline-flex rounded-xl border border-amber-400/40 px-4 py-2 text-sm text-amber-100 hover:border-amber-300">
+    Ir al inicio
+  </a>
+</section>
+{% endblock %}

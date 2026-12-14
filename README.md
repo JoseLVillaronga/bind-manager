@@ -168,6 +168,10 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
   puerto >= 1024 o concede `CAP_NET_BIND_SERVICE` (la unidad systemd ya lo hace).
 - **Login en bucle:** `APP_COOKIE_SECURE=true` sobre HTTP impide guardar la cookie.
   Ponlo en `false` mientras pruebes sin TLS.
+- **`The CSRF session token is missing` (400):** el navegador no envió la cookie de
+  sesión o usó una página vieja. Sobre HTTP, `APP_COOKIE_SECURE` debe ser `false`;
+  acepta cookies para el host; recarga con Ctrl+Shift+R o usa una ventana de
+  incógnito. El log de la GUI muestra `csrf.rechazado` con `cookie_presente=true/false`.
 - **503 al abrir usuarios o iniciar sesión:** MongoDB no responde. Revisa
   `MONGO_HOST`, credenciales y el servicio `mongod`.
 - **403 al entrar:** tu IP de origen no está en `LOCAL_NET` (solo aplica a `admin`).

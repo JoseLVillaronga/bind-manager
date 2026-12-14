@@ -17,6 +17,7 @@ from bind_manager.audit import service as audit
 from bind_manager.config import Config, get_config
 from bind_manager.net import cidr, client_ip
 from bind_manager.shared import errors
+from bind_manager.shared import headers as security_headers
 from bind_manager.storage import ensure_indexes
 from bind_manager.users import repository as users_repository
 
@@ -40,6 +41,11 @@ def create_app(config: Config | None = None, db=None) -> Flask:
     )
 
     app.extensions["bind_manager_config"] = cfg
+    if cfg.cookie_secure:
+        app.logger.warning(
+            "config.cookie_secure=true: la cookie de sesión solo viaja por HTTPS. "
+            "Si la GUI se sirve por HTTP, el login fallará con CSRF."
+        )
     if db is None:
         client = MongoClient(cfg.mongo_uri, serverSelectionTimeoutMS=3000, appname="bind-manager-web")
         db = client[cfg.mongo_db]
@@ -65,6 +71,7 @@ def create_app(config: Config | None = None, db=None) -> Flask:
     app.add_url_rule("/", "root", _root, methods=["GET"])
 
     _register_network_guard(app, cfg)
+    security_headers.register(app)
     errors.register(app)
     return app
 
