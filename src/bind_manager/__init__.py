@@ -33,6 +33,7 @@ def create_app(config: Config | None = None, db=None) -> Flask:
 
     app.config.update(
         SECRET_KEY=cfg.app_secret_key,
+        SESSION_COOKIE_NAME=cfg.session_cookie_name,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=cfg.cookie_secure,

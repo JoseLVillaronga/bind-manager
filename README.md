@@ -126,6 +126,7 @@ enciérralo entre comillas dobles: systemd y python-dotenv las eliminan.
 | `LOCAL_NET` | sí | Redes CIDR desde las que admin puede operar, separadas por comas |
 | `TRUSTED_PROXIES` | no | CIDRs de proxies fiables para `X-Forwarded-For` |
 | `APP_COOKIE_SECURE` | no (`false`) | `true` solo con HTTPS |
+| `APP_SESSION_COOKIE_NAME` | no | Nombre de cookie de sesión (por defecto `bind_manager_<APP_PORT>_session`) |
 | `LOGIN_MAX_ATTEMPTS` | no (5) | Fallos antes del bloqueo temporal |
 | `LOGIN_LOCKOUT_SECONDS` | no (900) | Duración del bloqueo |
 | `PROXY_POLL_SECONDS` | no (2) | Frecuencia de reconciliación del motor |
@@ -151,6 +152,9 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
 - Bloqueo temporal por **IP + usuario** tras `LOGIN_MAX_ATTEMPTS` fallos (contador
   en MongoDB, consistente entre workers y sin bloquear a otros usuarios del NAT).
 - CSRF en todos los `POST`.
+- La cookie de sesión usa un nombre único por puerto (`bind_manager_<puerto>_session`).
+  Las cookies ignoran el puerto: un servicio publicado en el mismo host con una
+  cookie `session` genérica sobrescribiría la sesión de la GUI.
 - Contraseñas de usuarios con hash scrypt (`werkzeug.security`).
 - Eventos de login, guard de red y cambios de bindings en `audit_log`.
 - El motor corre como usuario de sistema sin privilegios. `CAP_NET_BIND_SERVICE`
@@ -168,6 +172,10 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
   puerto >= 1024 o concede `CAP_NET_BIND_SERVICE` (la unidad systemd ya lo hace).
 - **Login en bucle:** `APP_COOKIE_SECURE=true` sobre HTTP impide guardar la cookie.
   Ponlo en `false` mientras pruebes sin TLS.
+- **La sesión se pierde al usar un servicio publicado:** las cookies se comparten
+  entre puertos del mismo host. La GUI usa `bind_manager_<puerto>_session`; un
+  servicio con cookie `session` ya no la pisa. Si ejecutas otra GUI en el mismo
+  host, dale otro `APP_SESSION_COOKIE_NAME`.
 - **`The CSRF session token is missing` (400):** el navegador no envió la cookie de
   sesión o usó una página vieja. Sobre HTTP, `APP_COOKIE_SECURE` debe ser `false`;
   acepta cookies para el host; recarga con Ctrl+Shift+R o usa una ventana de

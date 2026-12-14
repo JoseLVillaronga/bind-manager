@@ -69,6 +69,19 @@ def test_estaticos_conservan_su_cache(client):
 def test_cookie_de_sesion_es_httponly_y_lax(client):
     response = client.get("/login")
     cookie = response.headers.get("Set-Cookie", "")
+    assert cookie.startswith("bind_manager_8080_session=")
     assert "HttpOnly" in cookie
     assert "SameSite=Lax" in cookie
     assert "Secure" not in cookie
+
+
+def test_cookie_no_usa_nombre_generico(config, db):
+    app = create_app(config=config, db=db)
+    assert app.config["SESSION_COOKIE_NAME"] != "session"
+
+
+def test_cookie_session_ajena_no_pisa_la_gui(client):
+    client.post("/login", data={"username": "admin", "password": "AdminPassDePrueba!"})
+    client.set_cookie("session", "cookie-de-otro-servicio")
+    assert client.get("/dashboard").status_code == 200
+    assert client.get("/ports").status_code == 200

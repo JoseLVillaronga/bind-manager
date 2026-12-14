@@ -40,6 +40,17 @@ def test_config_valida_campos_y_defaults():
     assert cfg.proxy_connect_timeout == 5
     assert cfg.proxy_max_connections == 100
     assert cfg.proxy_retry_seconds == 30
+    assert cfg.session_cookie_name == "bind_manager_8080_session"
+
+
+def test_nombre_cookie_configurable():
+    cfg = load_config(env(APP_SESSION_COOKIE_NAME="mi_gui_9000"))
+    assert cfg.session_cookie_name == "mi_gui_9000"
+
+
+def test_nombre_cookie_invalido_falla():
+    with pytest.raises(ConfigError, match="APP_SESSION_COOKIE_NAME"):
+        load_config(env(APP_SESSION_COOKIE_NAME="cookie con espacios"))
 
 
 def test_proxy_poll_invalido_falla():

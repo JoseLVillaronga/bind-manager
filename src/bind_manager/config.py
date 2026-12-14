@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -38,6 +39,7 @@ class Config:
     app_bind_host: str
     app_port: int
     app_secret_key: str
+    session_cookie_name: str
     admin_password: str
     local_nets: tuple[IPNetwork, ...]
     trusted_proxies: tuple[IPNetwork, ...]
@@ -126,11 +128,20 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
 
     local_net_raw = _required(source, "LOCAL_NET")
     trusted_raw = (source.get("TRUSTED_PROXIES") or "").strip()
+    app_port = _integer(source, "APP_PORT", 8080, 1, 65535)
+    session_cookie_name = (
+        source.get("APP_SESSION_COOKIE_NAME") or f"bind_manager_{app_port}_session"
+    ).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_cookie_name):
+        raise ConfigError(
+            "APP_SESSION_COOKIE_NAME: usa solo letras, números, guion y guion bajo."
+        )
 
     return Config(
         app_bind_host=(source.get("APP_BIND_HOST") or "0.0.0.0").strip() or "0.0.0.0",
-        app_port=_integer(source, "APP_PORT", 8080, 1, 65535),
+        app_port=app_port,
         app_secret_key=secret_key,
+        session_cookie_name=session_cookie_name,
         admin_password=admin_password,
         local_nets=_networks("LOCAL_NET", local_net_raw),
         trusted_proxies=_networks("TRUSTED_PROXIES", trusted_raw),
