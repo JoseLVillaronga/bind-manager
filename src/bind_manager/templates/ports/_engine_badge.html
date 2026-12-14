@@ -1,0 +1,9 @@
+<span id="engine-status-badge"{% if oob %} hx-swap-oob="true"{% endif %}
+      class="inline-flex w-fit items-center gap-2 rounded-full border px-3 py-1 text-xs {{ 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200' if engine.alive else 'border-amber-500/40 bg-amber-950/40 text-amber-200' }}">
+  <span class="h-1.5 w-1.5 rounded-full {{ 'bg-emerald-400' if engine.alive else 'bg-amber-400' }}"></span>
+  {% if engine.alive %}
+  motor activo · pid {{ engine.pid }} · {{ engine.listening }}/{{ engine.total }}
+  {% else %}
+  motor detenido
+  {% endif %}
+</span>

@@ -243,3 +243,35 @@ def test_eliminar_binding_borra_reglas_de_ese_binding(client, db):
     assert db.ip_rules.find_one({"scope": "binding", "binding_name": "web-a"}) is None
     assert db.ip_rules.find_one({"scope": "binding", "binding_name": "web-b"}) is not None
     assert db.ip_rules.find_one({"scope": "global"}) is not None
+
+
+def test_ports_index_incluye_polling_htmx(client):
+    _login_admin(client)
+    body = client.get("/ports").get_data(as_text=True)
+    assert 'hx-get="/ports/status"' in body
+    assert 'hx-trigger="every 3s"' in body
+
+
+def test_ports_status_fragment_actualiza_badge_y_lista(client, db):
+    assert client.get("/ports/status").status_code == 302
+    _login_admin(client)
+    _create(client)
+
+    repository.save_engine_state(
+        db,
+        {"pid": 5151, "last_seen": utcnow(), "listening": 1, "total": 1, "stopped": False},
+    )
+    active = client.get("/ports/status")
+    assert active.status_code == 200
+    active_body = active.get_data(as_text=True)
+    assert 'id="engine-status-badge" hx-swap-oob="true"' in active_body
+    assert "motor activo" in active_body
+    assert "5151" in active_body
+    assert "web-interna" in active_body
+
+    repository.save_engine_state(
+        db,
+        {"pid": 5151, "last_seen": utcnow(), "listening": 0, "total": 0, "stopped": True},
+    )
+    stopped_body = client.get("/ports/status").get_data(as_text=True)
+    assert "motor detenido" in stopped_body

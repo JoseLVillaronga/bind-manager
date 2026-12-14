@@ -144,3 +144,15 @@ def test_muestra_regla_automatica_y_caducidad(client, db):
     assert "198.51.100.7/32" in body
     assert "automática" in body
     assert "10 fallos en 60s" in body
+
+
+def test_oculta_regla_expirada_pendiente_de_ttl(client, db):
+    _login_admin(client)
+    policy_repository.upsert_auto_rule(
+        db,
+        ip="198.51.100.8",
+        reason="ya expirada",
+        expires_at=utcnow() - timedelta(seconds=5),
+    )
+    body = client.get("/security").get_data(as_text=True)
+    assert "198.51.100.8/32" not in body

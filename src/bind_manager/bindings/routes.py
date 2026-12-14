@@ -54,7 +54,7 @@ def _item(db, cfg, binding: dict) -> dict:
     return {"binding": binding, "status": status.binding_status(binding, state, engine["alive"])}
 
 
-def _render_index(error: str | None = None, form: dict | None = None, status_code: int = 200):
+def _ports_snapshot():
     db = _db()
     cfg = _cfg()
     engine = status.engine_info(db, stale_seconds=_stale_seconds(cfg))
@@ -66,6 +66,11 @@ def _render_index(error: str | None = None, form: dict | None = None, status_cod
         }
         for binding in repository.list_bindings(db)
     ]
+    return cfg, engine, items
+
+
+def _render_index(error: str | None = None, form: dict | None = None, status_code: int = 200):
+    cfg, engine, items = _ports_snapshot()
     return (
         render_template(
             "ports/index.html",
@@ -73,6 +78,7 @@ def _render_index(error: str | None = None, form: dict | None = None, status_cod
             engine=engine,
             error=error,
             form=form or DEFAULT_FORM,
+            poll_seconds=max(3, cfg.proxy_poll_seconds),
         ),
         status_code,
     )
@@ -82,6 +88,13 @@ def _render_index(error: str | None = None, form: dict | None = None, status_cod
 @admin_required
 def index():
     return _render_index()
+
+
+@bp.get("/status")
+@admin_required
+def status_fragment():
+    _, engine, items = _ports_snapshot()
+    return render_template("ports/_status_fragment.html", engine=engine, items=items)
 
 
 @bp.post("")

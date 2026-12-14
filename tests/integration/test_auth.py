@@ -211,3 +211,27 @@ def test_fallo_tras_lockout_expirado_reinicia_contador(client, db):
     assert doc["failures"] == 1
     assert "locked_until" not in doc
     assert _post_login(client, password="mala").status_code == 401
+
+
+def test_dashboard_usuario_normal_no_expone_datos_internos(client, db):
+    from bind_manager.bindings import repository as bindings_repository
+    from bind_manager.shared.clock import utcnow
+
+    bindings_repository.save_engine_state(
+        db,
+        {"pid": 4242, "last_seen": utcnow(), "listening": 1, "total": 1, "stopped": False},
+    )
+    _create_user(db)
+    _post_login(client, password=USER_PASSWORD, username="operador1")
+
+    dashboard = client.get("/dashboard").get_data(as_text=True)
+    assert 'hx-get="/dashboard/status"' in dashboard
+    assert "127.0.0.0/8" not in dashboard
+    assert "bind_manager_test" not in dashboard
+    assert "pid 4242" not in dashboard
+
+    fragment = client.get("/dashboard/status")
+    assert fragment.status_code == 200
+    frag_body = fragment.get_data(as_text=True)
+    assert "1 listeners activos" in frag_body
+    assert "pid 4242" not in frag_body

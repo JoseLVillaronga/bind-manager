@@ -11,17 +11,7 @@
       </p>
     </div>
     <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-      {% if engine.alive %}
-      <span class="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs text-emerald-200">
-        <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-        motor activo · pid {{ engine.pid }} · {{ engine.listening }}/{{ engine.total }}
-      </span>
-      {% else %}
-      <span class="inline-flex w-fit items-center gap-2 rounded-full border border-amber-500/40 bg-amber-950/40 px-3 py-1 text-xs text-amber-200">
-        <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-        motor detenido
-      </span>
-      {% endif %}
+      {% include "ports/_engine_badge.html" %}
       <button type="button" @click="formOpen = !formOpen"
               class="w-full rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 sm:w-auto">
         Nuevo binding
@@ -43,7 +33,7 @@
       <div>
         <label for="name" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Nombre</label>
         <input id="name" name="name" type="text" required minlength="3" maxlength="32"
-               pattern="[a-z0-9][a-z0-9._-]{2,31}" value="{{ form.name }}" autocomplete="off" placeholder="web-interna"
+               pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,31}" value="{{ form.name }}" autocomplete="off" placeholder="web-interna"
                class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
       </div>
       <div>
@@ -87,6 +77,11 @@
     </form>
   </section>
 
-  {% include "ports/_list.html" %}
+  <div id="ports-list-container"
+       hx-get="{{ url_for('ports.status_fragment') }}"
+       hx-trigger="every {{ poll_seconds }}s"
+       hx-swap="innerHTML">
+    {% include "ports/_list.html" %}
+  </div>
 </div>
 {% endblock %}

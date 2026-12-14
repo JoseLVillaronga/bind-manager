@@ -1,0 +1,40 @@
+<section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+  {% if session.identity.role == 'admin' %}
+  <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <p class="text-xs uppercase tracking-wide text-slate-500">Usuarios</p>
+    <p class="mt-2 text-3xl font-semibold tabular-nums">{{ users_count }}</p>
+    <a href="{{ url_for('users.index') }}" class="mt-3 inline-block text-xs text-sky-300 hover:text-sky-200">Gestionar</a>
+  </article>
+  {% endif %}
+
+  <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <p class="text-xs uppercase tracking-wide text-slate-500">Bindings de puertos</p>
+    <p class="mt-2 text-3xl font-semibold tabular-nums">{{ bindings_count }}</p>
+    <p class="mt-1 text-xs text-slate-400">{{ bindings_listening }} publicados ahora</p>
+    {% if session.identity.role == 'admin' %}
+    <a href="{{ url_for('ports.index') }}" class="mt-3 inline-block text-xs text-sky-300 hover:text-sky-200">Gestionar</a>
+    {% endif %}
+  </article>
+
+  <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:col-span-2 xl:col-span-1">
+    <div class="flex items-start justify-between gap-2">
+      <p class="text-xs uppercase tracking-wide text-slate-500">Proxy-engine</p>
+      {% if engine.alive %}
+      <span class="rounded-full border border-emerald-500/40 bg-emerald-950/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-emerald-200">activo</span>
+      {% else %}
+      <span class="rounded-full border border-amber-500/40 bg-amber-950/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-200">detenido</span>
+      {% endif %}
+    </div>
+    {% if engine.alive %}
+      {% if session.identity.role == 'admin' %}
+      <p class="mt-2 text-sm text-slate-300">pid {{ engine.pid }} · {{ engine.listening }} listeners</p>
+      {% else %}
+      <p class="mt-2 text-sm text-slate-300">{{ engine.listening }} listeners activos</p>
+      {% endif %}
+    <p class="mt-3 text-xs text-slate-500">Proceso independiente, fuera de Gunicorn.</p>
+    {% else %}
+    <p class="mt-2 text-sm text-slate-300">Sin heartbeat reciente.</p>
+    <p class="mt-3 text-xs text-slate-500">Arranca bind-manager-proxy o revisa su log.</p>
+    {% endif %}
+  </article>
+</section>

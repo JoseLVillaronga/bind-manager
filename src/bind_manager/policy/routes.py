@@ -9,6 +9,7 @@ from bind_manager.auth.decorators import admin_required
 from bind_manager.bindings import repository as bindings_repository
 from bind_manager.net import client_ip
 from bind_manager.policy import repository, service
+from bind_manager.shared.clock import utcnow
 
 bp = Blueprint("security", __name__, url_prefix="/security")
 
@@ -44,8 +45,12 @@ def _src_ip(cfg) -> str | None:
 def _render_index(error: str | None = None, form: dict | None = None, status_code: int = 200):
     db = _db()
     cfg = _cfg()
+    now = utcnow()
     rules = []
     for document in repository.list_rules(db):
+        expires_at = document.get("expires_at")
+        if expires_at is not None and expires_at <= now:
+            continue
         rules.append({**document, "_id": str(document["_id"])})
     return (
         render_template(

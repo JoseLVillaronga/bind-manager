@@ -7,7 +7,7 @@
     <div>
       <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">Dashboard</h1>
       <p class="mt-1 text-sm text-slate-400">
-        Estado de la GUI. El proxy-engine es un proceso separado (fase 2) y solo comparte MongoDB.
+        Estado de la GUI y del proxy-engine. El motor es un proceso separado que solo comparte MongoDB.
       </p>
     </div>
     <span class="inline-flex w-fit items-center gap-2 rounded-full border border-sky-500/30 bg-sky-950/40 px-3 py-1 text-xs text-sky-200">
@@ -15,49 +15,16 @@
     </span>
   </header>
 
-  <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-    {% if session.identity.role == 'admin' %}
-    <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-      <p class="text-xs uppercase tracking-wide text-slate-500">Usuarios</p>
-      <p class="mt-2 text-3xl font-semibold tabular-nums">{{ users_count }}</p>
-      <a href="{{ url_for('users.index') }}" class="mt-3 inline-block text-xs text-sky-300 hover:text-sky-200">Gestionar</a>
-    </article>
-    {% endif %}
-
-    <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-      <div class="flex items-start justify-between gap-2">
-        <p class="text-xs uppercase tracking-wide text-slate-500">Bindings de puertos</p>
-        <span class="rounded-full border border-sky-500/30 bg-sky-950/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-sky-200">fase 2</span>
-      </div>
-      <p class="mt-2 text-3xl font-semibold tabular-nums">{{ bindings_count }}</p>
-      <p class="mt-1 text-xs text-slate-400">{{ bindings_listening }} publicados ahora</p>
-      {% if session.identity.role == 'admin' %}
-      <a href="{{ url_for('ports.index') }}" class="mt-3 inline-block text-xs text-sky-300 hover:text-sky-200">Gestionar</a>
-      {% endif %}
-    </article>
-
-    <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:col-span-2 xl:col-span-1">
-      <div class="flex items-start justify-between gap-2">
-        <p class="text-xs uppercase tracking-wide text-slate-500">Proxy-engine</p>
-        {% if engine.alive %}
-        <span class="rounded-full border border-emerald-500/40 bg-emerald-950/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-emerald-200">activo</span>
-        {% else %}
-        <span class="rounded-full border border-amber-500/40 bg-amber-950/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-200">detenido</span>
-        {% endif %}
-      </div>
-      {% if engine.alive %}
-      <p class="mt-2 text-sm text-slate-300">pid {{ engine.pid }} · {{ engine.listening }} listeners</p>
-      <p class="mt-3 text-xs text-slate-500">Proceso independiente, fuera de Gunicorn.</p>
-      {% else %}
-      <p class="mt-2 text-sm text-slate-300">Sin heartbeat reciente.</p>
-      <p class="mt-3 text-xs text-slate-500">Arranca bind-manager-proxy o revisa su log.</p>
-      {% endif %}
-    </article>
-  </section>
+  <div hx-get="{{ url_for('dashboard.status_fragment') }}"
+       hx-trigger="every {{ poll_seconds }}s"
+       hx-swap="innerHTML">
+    {% include "dashboard/_summary.html" %}
+  </div>
 
   <section class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
     <h2 class="text-sm font-semibold text-slate-200">Contexto de ejecución</h2>
     <dl class="mt-4 grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+      {% if session.identity.role == 'admin' %}
       <div>
         <dt class="text-xs uppercase tracking-wide text-slate-500">Red de administración</dt>
         <dd class="mt-1 font-mono text-slate-200">{{ local_nets }}</dd>
@@ -66,6 +33,7 @@
         <dt class="text-xs uppercase tracking-wide text-slate-500">Base de datos</dt>
         <dd class="mt-1 font-mono text-slate-200">{{ mongo_db }}</dd>
       </div>
+      {% endif %}
       <div>
         <dt class="text-xs uppercase tracking-wide text-slate-500">Sesión</dt>
         <dd class="mt-1 text-slate-200">{{ session.identity.username }} · rol {{ session.identity.role }}</dd>
