@@ -96,12 +96,12 @@ class BindingListener:
                 ip,
                 decision.reason,
             )
-            self._close(writer)
+            await self._close_async(writer)
             return
 
         if self.connections >= self.max_connections:
             self.last_error = f"límite de conexiones alcanzado ({self.max_connections})"
-            self._close(writer)
+            await self._close_async(writer)
             return
 
         self.connections += 1
@@ -117,13 +117,13 @@ class BindingListener:
             self.last_error = (
                 f"backend {self.binding.local_host}:{self.binding.local_port}: {type(exc).__name__}"
             )
-            if self.policy.register_failure(ip):
+            if self.policy.register_failure(ip, self.binding.name):
                 self._log.warning(
                     "proxy.autobloqueo ip=%s binding=%s motivo=fallos_consecutivos",
                     ip,
                     self.binding.name,
                 )
-            self._close(writer)
+            await self._close_async(writer)
             self.connections = max(0, self.connections - 1)
             if task is not None:
                 self._tasks.discard(task)
@@ -139,8 +139,8 @@ class BindingListener:
         finally:
             self._writers.discard(writer)
             self._writers.discard(backend_writer)
-            self._close(writer)
-            self._close(backend_writer)
+            await self._close_async(writer)
+            await self._close_async(backend_writer)
             self.connections = max(0, self.connections - 1)
             if task is not None:
                 self._tasks.discard(task)
@@ -167,3 +167,9 @@ class BindingListener:
     def _close(writer: asyncio.StreamWriter) -> None:
         with contextlib.suppress(Exception):
             writer.close()
+
+    @staticmethod
+    async def _close_async(writer: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(Exception):
+            writer.close()
+            await asyncio.wait_for(writer.wait_closed(), timeout=0.5)

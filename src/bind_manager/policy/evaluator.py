@@ -49,6 +49,7 @@ class AccessPolicy:
 
     def replace(self, rules: list[IpRule]) -> None:
         now = utcnow()
+        self._prune_failures(now)
         allow, deny_manual, deny_auto = [], [], []
         for rule in rules:
             if not rule.is_active(now):
@@ -81,32 +82,37 @@ class AccessPolicy:
                 return Decision(False, f"deny_auto:{rule.cidr}", rule.rule_id)
         return Decision(True, "default")
 
-    def register_failure(self, ip: str | None) -> bool:
+    def register_failure(self, ip: str | None, binding_name: str = "") -> bool:
         """WHEN se alcanza el umbral THEN bloquea en memoria y encola la regla."""
         if not self.auto_block_enabled or not ip:
             return False
+        address = parse_ip(ip)
+        if address is None:
+            return False
+        canonical_ip = str(address)
         now = utcnow()
-        if self._is_blocked(ip):
-            self._failures.pop(ip, None)
+        if self._is_allowed(address, binding_name, now) or self._is_blocked(canonical_ip):
+            self._failures.pop(canonical_ip, None)
             return False
 
-        window = deque(timestamp for timestamp in self._failures[ip] if timestamp > now - timedelta(seconds=self.auto_block_window_seconds))
+        cutoff = now - timedelta(seconds=self.auto_block_window_seconds)
+        window = deque(ts for ts in self._failures[canonical_ip] if ts > cutoff)
         window.append(now)
-        self._failures[ip] = window
+        self._failures[canonical_ip] = window
         if len(window) < self.auto_block_threshold:
             return False
 
-        self._failures.pop(ip, None)
+        self._failures.pop(canonical_ip, None)
         until = now + timedelta(seconds=self.auto_block_seconds)
         reason = f"{self.auto_block_threshold} fallos en {self.auto_block_window_seconds}s"
-        self._pending_blocks.append(PendingBlock(ip=ip, until=until, reason=reason))
+        self._pending_blocks.append(PendingBlock(ip=canonical_ip, until=until, reason=reason))
         self._deny_auto.append(
             IpRule(
                 rule_id=None,
                 scope="global",
                 binding_name="",
                 kind="deny",
-                cidr=host_network(ip),
+                cidr=host_network(canonical_ip),
                 source="auto",
                 enabled=True,
                 expires_at=until,
@@ -120,15 +126,39 @@ class AccessPolicy:
         self._hits.clear()
         return hits
 
+    def restore_hits(self, deltas: dict[str, int]) -> None:
+        for rule_id, delta in deltas.items():
+            if rule_id and delta > 0:
+                self._hits[rule_id] += delta
+
     def peek_auto_blocks(self) -> list[PendingBlock]:
         return list(self._pending_blocks)
 
-    def clear_auto_blocks(self) -> None:
-        self._pending_blocks.clear()
+    def clear_auto_blocks(self, count: int | None = None) -> None:
+        if count is None:
+            self._pending_blocks.clear()
+        elif count > 0:
+            del self._pending_blocks[:count]
 
     def _record_hit(self, rule: IpRule) -> None:
         if rule.rule_id:
             self._hits[rule.rule_id] += 1
+
+    def _is_allowed(self, address, binding_name: str, now: datetime) -> bool:
+        for rule in self._allow:
+            if rule.is_active(now) and rule.matches(address, binding_name):
+                return True
+        return False
+
+    def _prune_failures(self, now: datetime) -> None:
+        cutoff = now - timedelta(seconds=self.auto_block_window_seconds)
+        stale = [
+            ip
+            for ip, timestamps in self._failures.items()
+            if not timestamps or timestamps[-1] <= cutoff
+        ]
+        for ip in stale:
+            self._failures.pop(ip, None)
 
     def _is_blocked(self, ip: str) -> bool:
         address = parse_ip(ip)

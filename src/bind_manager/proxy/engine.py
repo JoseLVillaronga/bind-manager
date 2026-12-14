@@ -12,10 +12,11 @@ from datetime import datetime, timedelta
 from bind_manager.bindings import repository
 from bind_manager.bindings.models import Binding, BindingError
 from bind_manager.policy import repository as policy_repository
-from bind_manager.policy.evaluator import AccessPolicy
+from bind_manager.policy.evaluator import AccessPolicy, PendingBlock
 from bind_manager.policy.models import IpRule
 from bind_manager.proxy.relay import BindingListener
 from bind_manager.shared.clock import utcnow
+from bind_manager.storage import ensure_indexes
 
 
 class ProxyEngine:
@@ -48,6 +49,7 @@ class ProxyEngine:
         self._retry_at: dict[str, datetime] = {}
         self._stop = asyncio.Event()
         self._started_at = utcnow()
+        self._indexes_ensured = False
         self._log = logging.getLogger("bind_manager.proxy")
 
     @property
@@ -80,11 +82,17 @@ class ProxyEngine:
             await self.shutdown()
 
     async def reconcile_once(self) -> None:
-        self._flush_policy()
-        self._policy.replace(
-            [IpRule.from_document(document) for document in policy_repository.list_rules(self._db)]
-        )
-        documents = repository.list_bindings(self._db)
+        blocks = self._policy.peek_auto_blocks()
+        hits = self._policy.take_hits()
+        try:
+            rules, documents = await asyncio.to_thread(self._sync_flush_and_fetch, blocks, hits)
+        except Exception:
+            self._policy.restore_hits(hits)
+            raise
+        if blocks:
+            self._policy.clear_auto_blocks(len(blocks))
+        self._policy.replace(rules)
+
         desired: dict[str, Binding] = {}
         for document in documents:
             if not document.get("enabled", True):
@@ -104,6 +112,7 @@ class ProxyEngine:
                 await self._stop_listener(binding_id)
 
         now = utcnow()
+        bind_errors: list[dict] = []
         for binding_id, binding in desired.items():
             if binding_id in self._listeners:
                 continue
@@ -129,8 +138,7 @@ class ProxyEngine:
                     binding.public_port,
                     message,
                 )
-                repository.save_binding_state(
-                    self._db,
+                bind_errors.append(
                     {
                         "_id": binding_id,
                         "name": binding.name,
@@ -140,7 +148,7 @@ class ProxyEngine:
                         "bytes_in": 0,
                         "bytes_out": 0,
                         "updated_at": utcnow(),
-                    },
+                    }
                 )
                 continue
 
@@ -155,18 +163,21 @@ class ProxyEngine:
                 binding.local_port,
             )
 
-        repository.clear_states_except(self._db, set(desired))
-        for listener in self._listeners.values():
-            self._save_listener_state(listener)
-        repository.save_engine_state(
-            self._db,
-            {
-                "pid": os.getpid(),
-                "started_at": self._started_at,
-                "last_seen": utcnow(),
-                "listening": len(self._listeners),
-                "total": len(desired),
-            },
+        listener_states = [self._listener_state_doc(listener) for listener in self._listeners.values()]
+        engine_state = {
+            "pid": os.getpid(),
+            "started_at": self._started_at,
+            "last_seen": utcnow(),
+            "listening": len(self._listeners),
+            "total": len(desired),
+            "stopped": False,
+        }
+        await asyncio.to_thread(
+            self._sync_persist_states,
+            set(desired),
+            bind_errors,
+            listener_states,
+            engine_state,
         )
 
     async def _stop_listener(self, binding_id: str) -> None:
@@ -174,27 +185,24 @@ class ProxyEngine:
         if listener is None:
             return
         await listener.stop()
-        repository.clear_binding_state(self._db, binding_id)
+        await asyncio.to_thread(repository.clear_binding_state, self._db, binding_id)
         self._log.info("proxy.bind detenido binding=%s", listener.binding.name)
 
-    def _save_listener_state(self, listener: BindingListener) -> None:
-        repository.save_binding_state(
-            self._db,
-            {
-                "_id": listener.binding.binding_id,
-                "name": listener.binding.name,
-                "listening": listener.listening,
-                "error": listener.last_error,
-                "connections": listener.connections,
-                "blocked": listener.blocked,
-                "bytes_in": listener.bytes_client_to_backend,
-                "bytes_out": listener.bytes_backend_to_client,
-                "updated_at": utcnow(),
-            },
-        )
+    @staticmethod
+    def _listener_state_doc(listener: BindingListener) -> dict:
+        return {
+            "_id": listener.binding.binding_id,
+            "name": listener.binding.name,
+            "listening": listener.listening,
+            "error": listener.last_error,
+            "connections": listener.connections,
+            "blocked": listener.blocked,
+            "bytes_in": listener.bytes_client_to_backend,
+            "bytes_out": listener.bytes_backend_to_client,
+            "updated_at": utcnow(),
+        }
 
-    def _flush_policy(self) -> None:
-        blocks = self._policy.peek_auto_blocks()
+    def _sync_write_policy(self, blocks: list[PendingBlock], hits: dict[str, int]) -> None:
         for block in blocks:
             policy_repository.upsert_auto_rule(
                 self._db,
@@ -208,24 +216,53 @@ class ProxyEngine:
                 block.until.isoformat(timespec="seconds"),
                 block.reason,
             )
-        if blocks:
-            self._policy.clear_auto_blocks()
-
-        hits = self._policy.take_hits()
         if hits:
             policy_repository.increment_hits(self._db, hits)
+
+    def _sync_flush_and_fetch(
+        self, blocks: list[PendingBlock], hits: dict[str, int]
+    ) -> tuple[list[IpRule], list[dict]]:
+        if not self._indexes_ensured:
+            ensure_indexes(self._db)
+            self._indexes_ensured = True
+        self._sync_write_policy(blocks, hits)
+        rules = [IpRule.from_document(document) for document in policy_repository.list_rules(self._db)]
+        documents = repository.list_bindings(self._db)
+        return rules, documents
+
+    def _sync_persist_states(
+        self,
+        keep_ids: set[str],
+        bind_errors: list[dict],
+        listener_states: list[dict],
+        engine_state: dict,
+    ) -> None:
+        repository.clear_states_except(self._db, keep_ids)
+        for state in bind_errors:
+            repository.save_binding_state(self._db, state)
+        for state in listener_states:
+            repository.save_binding_state(self._db, state)
+        repository.save_engine_state(self._db, engine_state)
+
+    def _sync_shutdown_state(self, engine_state: dict) -> None:
+        repository.clear_all_binding_states(self._db)
+        repository.save_engine_state(self._db, engine_state)
 
     async def shutdown(self) -> None:
         for binding_id in list(self._listeners):
             await self._stop_listener(binding_id)
+        blocks = self._policy.peek_auto_blocks()
+        hits = self._policy.take_hits()
         try:
-            self._flush_policy()
+            await asyncio.to_thread(self._sync_write_policy, blocks, hits)
+            if blocks:
+                self._policy.clear_auto_blocks(len(blocks))
         except Exception:
+            self._policy.restore_hits(hits)
             self._log.warning("policy.flush fallo al detener", exc_info=True)
         try:
-            repository.clear_all_binding_states(self._db)
-            repository.save_engine_state(
-                self._db,
+            await asyncio.to_thread(
+                self._sync_shutdown_state,
                 {
                     "pid": os.getpid(),
                     "started_at": self._started_at,

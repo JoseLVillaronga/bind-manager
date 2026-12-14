@@ -114,3 +114,35 @@ def test_engine_registra_error_de_bind(db):
         asyncio.run(scenario())
     finally:
         occupied.close()
+
+
+def test_engine_asegura_indices_en_mongo(db):
+    async def scenario():
+        engine = ProxyEngine(db, poll_seconds=1)
+        await engine.reconcile_once()
+        assert "expires_at_1" in db.ip_rules.index_information()
+        assert "name_1" in db.port_bindings.index_information()
+        await engine.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_engine_delega_mongo_a_to_thread(db, monkeypatch):
+    calls: list[str] = []
+    real_to_thread = asyncio.to_thread
+
+    async def spy_to_thread(func, *args, **kwargs):
+        calls.append(getattr(func, "__name__", str(func)))
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", spy_to_thread)
+
+    async def scenario():
+        engine = ProxyEngine(db, poll_seconds=1)
+        await engine.reconcile_once()
+        await engine.shutdown()
+
+    asyncio.run(scenario())
+    assert "_sync_flush_and_fetch" in calls
+    assert "_sync_persist_states" in calls
+    assert "_sync_shutdown_state" in calls

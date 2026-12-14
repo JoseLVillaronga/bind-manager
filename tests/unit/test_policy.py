@@ -135,3 +135,33 @@ def test_deny_ipv4_bloquea_ipv4_mapped_ipv6():
 def test_regla_con_cidr_corrupto_no_rompe_evaluacion():
     policy = build_policy(rule(cidr="no-es-cidr"))
     assert policy.evaluate("203.0.113.9", "web").allowed is True
+
+
+def test_allow_manual_evita_autobloqueo():
+    policy = build_policy(
+        rule(rule_id="a1", scope="binding", binding_name="web", kind="allow", cidr="203.0.113.9/32"),
+        enabled=True,
+        threshold=2,
+    )
+    assert policy.register_failure("203.0.113.9", "web") is False
+    assert policy.register_failure("203.0.113.9", "web") is False
+    assert policy.peek_auto_blocks() == []
+    assert policy.evaluate("203.0.113.9", "web").allowed is True
+
+
+def test_autobloqueo_normaliza_ipv4_mapped():
+    policy = build_policy(enabled=True, threshold=2)
+    assert policy.register_failure("::ffff:203.0.113.9", "web") is False
+    assert policy.register_failure("203.0.113.9", "web") is True
+    blocks = policy.peek_auto_blocks()
+    assert len(blocks) == 1
+    assert blocks[0].ip == "203.0.113.9"
+
+
+def test_replace_poda_fallos_expirados():
+    policy = build_policy(enabled=True, threshold=5)
+    policy.register_failure("203.0.113.9", "web")
+    assert "203.0.113.9" in policy._failures
+    policy._failures["203.0.113.9"][0] = utcnow() - timedelta(seconds=120)
+    policy.replace([])
+    assert "203.0.113.9" not in policy._failures

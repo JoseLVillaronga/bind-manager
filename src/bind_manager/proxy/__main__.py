@@ -6,9 +6,11 @@ import asyncio
 import logging
 
 from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 from bind_manager.config import get_config
 from bind_manager.proxy.engine import ProxyEngine
+from bind_manager.storage import ensure_indexes
 
 
 def main() -> int:
@@ -18,8 +20,15 @@ def main() -> int:
     )
     cfg = get_config()
     client = MongoClient(cfg.mongo_uri, serverSelectionTimeoutMS=3000, appname="bind-manager-proxy")
+    db = client[cfg.mongo_db]
+    try:
+        ensure_indexes(db)
+    except PyMongoError:
+        logging.getLogger("bind_manager.proxy").warning(
+            "storage.indexes omitidos al iniciar proxy-engine: MongoDB no disponible"
+        )
     engine = ProxyEngine(
-        client[cfg.mongo_db],
+        db,
         poll_seconds=cfg.proxy_poll_seconds,
         connect_timeout=cfg.proxy_connect_timeout,
         max_connections=cfg.proxy_max_connections,
