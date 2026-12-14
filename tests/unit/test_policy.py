@@ -123,3 +123,15 @@ def test_auto_bloqueo_deshabilitado():
     policy = build_policy(enabled=False, threshold=1)
     assert policy.register_failure("203.0.113.9") is False
     assert policy.peek_auto_blocks() == []
+
+
+def test_deny_ipv4_bloquea_ipv4_mapped_ipv6():
+    policy = build_policy(rule(cidr="203.0.113.0/24"))
+    decision = policy.evaluate("::ffff:203.0.113.9", "web")
+    assert decision.allowed is False
+    assert "deny_manual" in decision.reason
+
+
+def test_regla_con_cidr_corrupto_no_rompe_evaluacion():
+    policy = build_policy(rule(cidr="no-es-cidr"))
+    assert policy.evaluate("203.0.113.9", "web").allowed is True

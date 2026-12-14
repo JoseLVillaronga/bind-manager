@@ -62,6 +62,25 @@ def test_binding_no_puede_apuntar_a_si_mismo():
         build(local_host="127.0.0.1", public_host="127.0.0.1", local_port="9000", public_port="9000")
 
 
+@pytest.mark.parametrize(
+    ("local_host", "public_host"),
+    [
+        ("127.0.0.1", "0.0.0.0"),
+        ("::1", "::"),
+        ("127.0.0.1", "::"),
+    ],
+)
+def test_binding_wildcard_en_mismo_puerto_rechazado(local_host, public_host):
+    with pytest.raises(BindingError, match="sí mismo"):
+        build(local_host=local_host, public_host=public_host, local_port="9000", public_port="9000")
+
+
+def test_binding_mismo_puerto_en_ip_especifica_permitido():
+    data = build(local_host="127.0.0.1", public_host="192.168.1.10", local_port="9000", public_port="9000")
+    assert data["public_host"] == "192.168.1.10"
+    assert data["public_port"] == 9000
+
+
 def test_puerto_reservado():
     with pytest.raises(BindingError, match="reservado"):
         build(public_port="8080", reserved_ports=frozenset({8080}))

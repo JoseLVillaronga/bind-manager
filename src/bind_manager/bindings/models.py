@@ -97,15 +97,24 @@ def validate_binding(
         raise BindingError("Protocolo no soportado en esta fase: usa tcp.")
 
     local_host_value = parse_host(local_host, field="local_host")
-    if not ipaddress.ip_address(local_host_value).is_loopback:
+    local_ip = ipaddress.ip_address(local_host_value)
+    if not local_ip.is_loopback:
         raise BindingError("local_host debe ser loopback (127.0.0.1 o ::1).")
 
     public_host_value = parse_host(public_host, field="public_host")
+    public_ip = ipaddress.ip_address(public_host_value)
     local_port_value = parse_port(local_port, field="local_port")
     public_port_value = parse_port(public_port, field="public_port")
 
-    if local_host_value == public_host_value and local_port_value == public_port_value:
-        raise BindingError("El binding apunta a sí mismo: local y público son el mismo extremo.")
+    wildcard_covers_local = public_ip.is_unspecified and (
+        public_ip.version == local_ip.version or public_ip.version == 6
+    )
+    if local_port_value == public_port_value and (
+        local_host_value == public_host_value or wildcard_covers_local
+    ):
+        raise BindingError(
+            "El binding apunta a sí mismo: local y público colisionan en el mismo puerto."
+        )
 
     if public_port_value in reserved_ports:
         raise BindingError(f"El puerto público {public_port_value} está reservado por la GUI.")

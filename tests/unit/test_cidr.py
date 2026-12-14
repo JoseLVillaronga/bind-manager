@@ -42,3 +42,9 @@ def test_lista_de_redes():
 @pytest.mark.parametrize("value", ["  192.168.1.9  ", "192.168.1.9"])
 def test_parse_ip_limpia_espacios(value):
     assert str(parse_ip(value)) == "192.168.1.9"
+
+
+def test_ipv4_mapped_ipv6_se_normaliza_a_ipv4():
+    assert str(parse_ip("::ffff:192.168.1.44")) == "192.168.1.44"
+    assert ip_in_network("::ffff:192.168.1.44", LAN) is True
+    assert ip_in_network("::ffff:192.168.2.44", LAN) is False

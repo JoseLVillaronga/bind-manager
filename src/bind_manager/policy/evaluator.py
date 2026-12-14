@@ -6,6 +6,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from bind_manager.net.cidr import parse_ip
 from bind_manager.policy.models import IpRule, host_network
 from bind_manager.shared.clock import utcnow
 
@@ -63,7 +64,7 @@ class AccessPolicy:
         self._deny_auto = deny_auto
 
     def evaluate(self, ip: str | None, binding_name: str) -> Decision:
-        address = _parse(ip)
+        address = parse_ip(ip)
         if address is None:
             return Decision(False, "ip_ilegible")
         now = utcnow()
@@ -130,7 +131,7 @@ class AccessPolicy:
             self._hits[rule.rule_id] += 1
 
     def _is_blocked(self, ip: str) -> bool:
-        address = _parse(ip)
+        address = parse_ip(ip)
         if address is None:
             return False
         now = utcnow()
@@ -138,14 +139,3 @@ class AccessPolicy:
             if rule.is_active(now) and rule.matches(address, ""):
                 return True
         return False
-
-
-def _parse(ip: str | None):
-    if not ip:
-        return None
-    import ipaddress
-
-    try:
-        return ipaddress.ip_address(ip)
-    except ValueError:
-        return None

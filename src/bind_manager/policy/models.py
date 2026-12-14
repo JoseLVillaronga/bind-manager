@@ -5,6 +5,9 @@ from __future__ import annotations
 import ipaddress
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
+
+from bind_manager.net.cidr import parse_ip
 
 SCOPES = frozenset({"global", "binding"})
 KINDS = frozenset({"allow", "deny"})
@@ -24,9 +27,19 @@ def parse_network(raw: str | None, *, field: str = "cidr"):
         raise RuleError(f"{field}: '{value}' no es un CIDR válido.") from exc
 
 
+@lru_cache(maxsize=4096)
+def _cached_network(cidr: str):
+    try:
+        return ipaddress.ip_network(cidr, strict=False)
+    except ValueError:
+        return None
+
+
 def host_network(ip: str) -> str:
-    """Convierte una IP en su red /32 o /128."""
-    address = ipaddress.ip_address(ip)
+    """Convierte una IP en su red /32 o /128 (normalizando IPv4-mapped IPv6)."""
+    address = parse_ip(ip)
+    if address is None:
+        raise ValueError(f"IP inválida: {ip!r}")
     prefix = "/32" if address.version == 4 else "/128"
     return str(ipaddress.ip_network(f"{address}{prefix}", strict=False))
 
@@ -61,12 +74,16 @@ class IpRule:
 
     @property
     def network(self):
-        return ipaddress.ip_network(self.cidr, strict=False)
+        return _cached_network(self.cidr)
 
     def matches(self, address, binding_name: str) -> bool:
         if self.scope != "global" and self.binding_name != binding_name:
             return False
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
         network = self.network
+        if network is None:
+            return False
         return address.version == network.version and address in network
 
     def is_active(self, now: datetime) -> bool:
