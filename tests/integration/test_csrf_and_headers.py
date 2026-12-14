@@ -16,11 +16,40 @@ def test_csrf_en_login_muestra_mensaje_util(config, db):
     assert "Bad Request" not in body
 
 
-def test_csrf_en_ruta_protegida_muestra_pagina_400(config, db):
+def test_csrf_en_ruta_protegida_redirige_a_login(config, db):
     app = create_app(config=config, db=db)
     response = app.test_client().post("/ports", data={})
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/login")
+
+
+def test_csrf_con_sesion_redirige_al_dashboard(config, db):
+    app = create_app(config=config, db=db)
+    client = app.test_client()
+    with client.session_transaction() as flask_session:
+        flask_session["identity"] = {"username": "admin", "role": "admin", "login_at": "2026-01-01T00:00:00"}
+
+    response = client.post("/ports", data={})
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/dashboard")
+
+
+def test_csrf_htmx_usa_hx_redirect(config, db):
+    app = create_app(config=config, db=db)
+    response = app.test_client().post("/ports", data={}, headers={"HX-Request": "true"})
     assert response.status_code == 400
-    assert "Token CSRF" in response.get_data(as_text=True)
+    assert response.headers["HX-Redirect"].endswith("/login")
+
+
+def test_csrf_htmx_con_sesion_redirige_al_dashboard(config, db):
+    app = create_app(config=config, db=db)
+    client = app.test_client()
+    with client.session_transaction() as flask_session:
+        flask_session["identity"] = {"username": "admin", "role": "admin", "login_at": "2026-01-01T00:00:00"}
+
+    response = client.post("/ports", data={}, headers={"HX-Request": "true"})
+    assert response.status_code == 400
+    assert response.headers["HX-Redirect"].endswith("/dashboard")
 
 
 def test_cabeceras_de_seguridad_y_no_store(client):

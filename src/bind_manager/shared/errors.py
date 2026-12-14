@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import render_template, request
+from flask import Response, flash, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFError
 from pymongo.errors import PyMongoError
 
@@ -18,11 +18,18 @@ def register(app) -> None:
 
     @app.errorhandler(CSRFError)
     def csrf_rejected(error):
+        cookie_name = app.config["SESSION_COOKIE_NAME"]
         app.logger.warning(
-            "csrf.rechazado ruta=%s motivo=%s cookie_presente=%s",
+            "csrf.rechazado ruta=%s metodo=%s motivo=%s cookies_sesion=%s "
+            "sesion_csrf=%s sesion_identidad=%s src_ip=%s referer=%s",
             request.path,
+            request.method,
             error.description,
-            bool(request.cookies.get(app.config["SESSION_COOKIE_NAME"])),
+            len(request.cookies.getlist(cookie_name)),
+            bool(session.get("csrf_token")),
+            bool(session.get("identity")),
+            request.remote_addr,
+            request.headers.get("Referer", "-"),
         )
         if request.endpoint == "auth.login":
             return (
@@ -36,16 +43,17 @@ def register(app) -> None:
                 ),
                 400,
             )
-        return (
-            render_template(
-                "errors/400.html",
-                reason=(
-                    "Token CSRF inválido o sesión caducada. "
-                    "Recarga la página con Ctrl+Shift+R y vuelve a intentarlo."
-                ),
-            ),
-            400,
-        )
+        if request.headers.get("HX-Request") == "true":
+            response = Response(status=400)
+            response.headers["HX-Redirect"] = (
+                url_for("dashboard.index") if session.get("identity") else url_for("auth.login")
+            )
+            return response
+        if session.get("identity"):
+            flash("El token de seguridad caducó o la sesión cambió. Reintenta la operación.", "error")
+            return redirect(url_for("dashboard.index"))
+        flash("La sesión expiró. Vuelve a iniciar sesión.", "error")
+        return redirect(url_for("auth.login"))
 
     @app.errorhandler(PyMongoError)
     def storage_unavailable(error):
