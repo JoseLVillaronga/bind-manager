@@ -25,4 +25,9 @@ def test_login_usa_assets_locales_sin_internet(client):
     body = client.get("/login").get_data(as_text=True)
     assert "/static/vendor/tailwindcss.js" in body
     assert "/static/vendor/htmx.min.js" in body
+    assert "/static/img/favicon.svg" in body
     assert "https://" not in body
+
+
+def test_favicon_local(client):
+    assert client.get("/static/img/favicon.svg").status_code == 200

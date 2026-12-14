@@ -29,6 +29,7 @@ bind_manager = [
     "templates/*.html",
     "templates/*/*.html",
     "static/css/*",
+    "static/img/*",
     "static/js/*",
     "static/vendor/*",
 ]
