@@ -57,7 +57,38 @@ Producción (Gunicorn):
 gunicorn -c deploy/gunicorn.conf.py wsgi:app
 ```
 
-Unidad systemd de ejemplo: `deploy/systemd/bind-manager-web.service`.
+## Instalación como servicio (systemd)
+
+Instalador idempotente. No sobrescribe un `.env` existente.
+
+```bash
+sudo deploy/install.sh install
+sudo deploy/install.sh install --no-start
+deploy/install.sh status
+sudo deploy/install.sh uninstall            # conserva /opt/bind-manager y .env
+sudo deploy/install.sh uninstall --purge    # elimina también código, usuario y .env
+```
+
+Qué hace `install`:
+
+1. Crea usuario y grupo de sistema `bindmanager` si no existen.
+2. Copia el código a `/opt/bind-manager` (sin `venv`, `.git`, `.env` ni tests).
+3. Crea el venv e instala dependencias con `pip`.
+4. Instala `.env` con permisos `0640 root:bindmanager`.
+5. Valida la configuración con el mismo cargador de la aplicación (fail-fast).
+6. Genera `/etc/systemd/system/bind-manager-web.service` desde la plantilla.
+7. Habilita y arranca; comprueba `/healthz` si `curl` está disponible.
+
+Opciones: `--app-dir`, `--user`, `--service`, `--env-source`, `--no-start`.
+Para actualizar: `sudo deploy/install.sh install` (reinicia el servicio).
+
+Precondiciones del host: `python3-venv`, `rsync`, `systemd` y red para `pip`.
+Con `APP_PORT < 1024` la unidad ya concede `CAP_NET_BIND_SERVICE`; si usas un
+puerto >= 1024, elimina esas dos directivas de la plantilla.
+
+El `.env` debe usar líneas `CLAVE=valor`. Si un valor contiene espacios,
+enciérralo entre comillas dobles: systemd y python-dotenv las eliminan.
+
 
 ## Variables de entorno
 

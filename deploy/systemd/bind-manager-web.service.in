@@ -1,0 +1,38 @@
+[Unit]
+Description=bind-manager GUI (Gunicorn)
+After=network-online.target
+Wants=network-online.target
+# Descomenta si MongoDB se gestiona con systemd en este host.
+#After=mongod.service
+
+[Service]
+Type=simple
+User=@SERVICE_USER@
+Group=@SERVICE_GROUP@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=@ENV_FILE@
+ExecStart=@VENV_DIR@/bin/gunicorn -c @APP_DIR@/deploy/gunicorn.conf.py wsgi:app
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+UMask=0027
+
+# Endurecimiento mínimo.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+# Necesario solo si APP_PORT < 1024 (por ejemplo 88). Elimina estas dos líneas
+# si usas un puerto >= 1024.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target
