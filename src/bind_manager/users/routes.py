@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from flask import Blueprint, current_app, redirect, render_template, request, url_for
 
-from bind_manager.auth.decorators import login_required
+from bind_manager.auth.decorators import admin_required
 from bind_manager.users import repository, service
 
 bp = Blueprint("users", __name__, url_prefix="/users")
@@ -19,7 +19,7 @@ def _is_htmx() -> bool:
 
 
 @bp.get("")
-@login_required
+@admin_required
 def index():
     return render_template(
         "users/index.html",
@@ -30,7 +30,7 @@ def index():
 
 
 @bp.post("")
-@login_required
+@admin_required
 def create():
     username = request.form.get("username") or ""
     password = request.form.get("password") or ""
@@ -50,7 +50,7 @@ def create():
 
 
 @bp.post("/<username>/toggle")
-@login_required
+@admin_required
 def toggle(username: str):
     try:
         user = service.toggle_enabled(_db(), username)
@@ -62,7 +62,7 @@ def toggle(username: str):
 
 
 @bp.post("/<username>/delete")
-@login_required
+@admin_required
 def delete(username: str):
     try:
         service.delete_user(_db(), username)

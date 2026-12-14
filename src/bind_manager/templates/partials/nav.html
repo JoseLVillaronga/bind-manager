@@ -1,13 +1,16 @@
 {% set current = request.endpoint or '' %}
+{% set identity = session.get('identity') or {} %}
 <nav class="space-y-1 text-sm">
   <a href="{{ url_for('dashboard.index') }}"
      class="flex items-center justify-between rounded-lg px-3 py-2 transition {{ 'bg-slate-800 text-white' if current.startswith('dashboard') else 'text-slate-300 hover:bg-slate-800/60 hover:text-white' }}">
     <span>Dashboard</span>
   </a>
+  {% if identity.get('role') == 'admin' %}
   <a href="{{ url_for('users.index') }}"
      class="flex items-center justify-between rounded-lg px-3 py-2 transition {{ 'bg-slate-800 text-white' if current.startswith('users') else 'text-slate-300 hover:bg-slate-800/60 hover:text-white' }}">
     <span>Usuarios</span>
   </a>
+  {% endif %}
   <span class="flex items-center justify-between rounded-lg px-3 py-2 text-slate-500" aria-disabled="true">
     <span>Puertos</span>
     <span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wide">fase 2</span>

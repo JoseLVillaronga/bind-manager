@@ -1,7 +1,8 @@
 """Contador de intentos fallidos de login, compartido entre workers.
 
-Motivo: un diccionario en memoria no se comparte entre procesos Gunicorn.
-La colección tiene índice TTL sobre `expires_at`, así que no crece sin límite.
+Clave: '<ip>|<usuario>'. Un usuario que falla no bloquea a los demás usuarios
+detrás de la misma IP (NAT). La colección tiene índice TTL sobre `expires_at`,
+así que no crece sin límite.
 """
 
 from __future__ import annotations
@@ -15,12 +16,17 @@ from bind_manager.shared.clock import utcnow
 COLLECTION = "login_attempts"
 
 
+def attempt_key(ip: str | None, username: str) -> str:
+    """Identidad del contador: una IP puede tener varios usuarios."""
+    return f"{ip or 'sin-ip'}|{username or 'sin-usuario'}"
+
+
 def _now(now: datetime | None) -> datetime:
     return now if now is not None else utcnow()
 
 
-def is_locked(db, ip: str, now: datetime | None = None) -> bool:
-    doc = db[COLLECTION].find_one({"_id": ip})
+def is_locked(db, key: str, now: datetime | None = None) -> bool:
+    doc = db[COLLECTION].find_one({"_id": key})
     if not doc:
         return False
     locked_until = doc.get("locked_until")
@@ -29,7 +35,7 @@ def is_locked(db, ip: str, now: datetime | None = None) -> bool:
 
 def register_failure(
     db,
-    ip: str,
+    key: str,
     max_attempts: int,
     lockout_seconds: int,
     now: datetime | None = None,
@@ -37,7 +43,7 @@ def register_failure(
     """Suma un fallo. WHEN llega a max_attempts THEN fija locked_until."""
     moment = _now(now)
     doc = db[COLLECTION].find_one_and_update(
-        {"_id": ip},
+        {"_id": key},
         {
             "$inc": {"failures": 1},
             "$set": {"updated_at": moment, "expires_at": moment + timedelta(seconds=lockout_seconds * 4)},
@@ -48,11 +54,11 @@ def register_failure(
     failures = int(doc.get("failures", 0))
     if failures >= max_attempts:
         db[COLLECTION].update_one(
-            {"_id": ip},
+            {"_id": key},
             {"$set": {"locked_until": moment + timedelta(seconds=lockout_seconds)}},
         )
     return failures
 
 
-def reset(db, ip: str) -> None:
-    db[COLLECTION].delete_one({"_id": ip})
+def reset(db, key: str) -> None:
+    db[COLLECTION].delete_one({"_id": key})

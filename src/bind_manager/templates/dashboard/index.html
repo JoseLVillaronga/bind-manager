@@ -16,11 +16,13 @@
   </header>
 
   <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    {% if session.identity.role == 'admin' %}
     <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
       <p class="text-xs uppercase tracking-wide text-slate-500">Usuarios</p>
       <p class="mt-2 text-3xl font-semibold tabular-nums">{{ users_count }}</p>
       <a href="{{ url_for('users.index') }}" class="mt-3 inline-block text-xs text-sky-300 hover:text-sky-200">Gestionar</a>
     </article>
+    {% endif %}
 
     <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-2">
@@ -56,10 +58,12 @@
         <dt class="text-xs uppercase tracking-wide text-slate-500">Sesión</dt>
         <dd class="mt-1 text-slate-200">{{ session.identity.username }} · rol {{ session.identity.role }}</dd>
       </div>
+      {% if session.identity.role == 'admin' %}
       <div>
         <dt class="text-xs uppercase tracking-wide text-slate-500">Usuario admin</dt>
         <dd class="mt-1 text-slate-300">Definido por entorno</dd>
       </div>
+      {% endif %}
     </dl>
   </section>
 

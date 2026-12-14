@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from pymongo.errors import DuplicateKeyError
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from bind_manager.auth.identity import RESERVED_USERNAMES
 from bind_manager.users import repository
@@ -51,6 +51,23 @@ def create_user(db, *, username: str, password: str):
         )
     except DuplicateKeyError as exc:
         raise UserError(f"El usuario '{normalized}' ya existe.") from exc
+
+
+def authenticate(db, username: str, password: str):
+    """WHEN usuario existe, está activo y la password coincide THEN devuelve el documento.
+
+    `None` significa credenciales inválidas. El estado `enabled` se evalúa en la
+    ruta de login para dar un mensaje distinto al usuario deshabilitado.
+    """
+    normalized = normalize_username(username)
+    if not normalized or not password:
+        return None
+    user = repository.get_user(db, normalized)
+    if user is None:
+        return None
+    if not check_password_hash(user.get("password_hash", ""), password):
+        return None
+    return user
 
 
 def toggle_enabled(db, username: str):

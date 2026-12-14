@@ -2,10 +2,10 @@
 {% block title %}Acceso · bind-manager{% endblock %}
 {% block content %}
 <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl shadow-slate-950/40 sm:p-8">
-  <h1 class="text-lg font-semibold">Acceso de administración</h1>
+  <h1 class="text-lg font-semibold">Acceso</h1>
   <p class="mt-1 text-sm text-slate-400">
-    Usuario reservado <span class="font-mono text-slate-200">admin</span>.
-    Solo se admite desde la red local configurada.
+    Usuario <span class="font-mono text-slate-200">admin</span> (solo red local) o una
+    cuenta creada por el administrador.
   </p>
 
   {% if error %}
@@ -18,12 +18,13 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div>
       <label for="username" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Usuario</label>
-      <input id="username" name="username" type="text" value="admin" readonly
-             class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-400">
+      <input id="username" name="username" type="text" value="{{ username or '' }}" required autofocus
+             autocomplete="username" placeholder="usuario"
+             class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
     </div>
     <div>
       <label for="password" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Contraseña</label>
-      <input id="password" name="password" type="password" required autofocus autocomplete="current-password"
+      <input id="password" name="password" type="password" required autocomplete="current-password"
              class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
     </div>
     <button type="submit"

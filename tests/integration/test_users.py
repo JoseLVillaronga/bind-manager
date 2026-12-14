@@ -11,7 +11,7 @@ STRONG_PASSWORD = "ClaveSegura123!"
 def _login(client):
     return client.post(
         "/login",
-        data={"password": ADMIN_PASSWORD},
+        data={"username": "admin", "password": ADMIN_PASSWORD},
         environ_base={"REMOTE_ADDR": "127.0.0.1"},
     )
 

@@ -50,10 +50,10 @@ def client(app):
 
 @pytest.fixture
 def login(client):
-    def _login(password: str = ADMIN_PASSWORD, ip: str = ALLOWED_IP):
+    def _login(password: str = ADMIN_PASSWORD, ip: str = ALLOWED_IP, username: str = "admin"):
         return client.post(
             "/login",
-            data={"password": password},
+            data={"username": username, "password": password},
             environ_base={"REMOTE_ADDR": ip},
             follow_redirects=False,
         )

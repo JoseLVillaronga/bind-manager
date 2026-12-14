@@ -3,20 +3,28 @@
 from __future__ import annotations
 
 from bind_manager import create_app
+from bind_manager.users import service as users_service
 
 ADMIN_PASSWORD = "AdminPassDePrueba!"
 OUTSIDE_IP = "10.0.0.5"
+USER_PASSWORD = "ClaveSegura123!"
 
 
-def _post_login(client, password=ADMIN_PASSWORD, ip=None):
+def _post_login(client, password=ADMIN_PASSWORD, ip=None, username="admin"):
     environ = {"REMOTE_ADDR": ip} if ip else {}
-    return client.post("/login", data={"password": password}, environ_base=environ)
+    return client.post(
+        "/login",
+        data={"username": username, "password": password},
+        environ_base=environ,
+    )
 
 
 def test_login_renderiza_formulario(client):
     response = client.get("/login")
     assert response.status_code == 200
-    assert "Acceso de administración" in response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
+    assert "Acceso" in body
+    assert "cuenta creada por el administrador" in body
 
 
 def test_password_incorrecta_401_y_auditada(client, db):
@@ -52,7 +60,7 @@ def test_bloqueo_temporal_tras_max_intentos(client, db):
         assert _post_login(client, password="mala").status_code == 401
     blocked = _post_login(client)
     assert blocked.status_code == 429
-    assert "_id" in db.login_attempts.find_one({"_id": "127.0.0.1"})
+    assert db.login_attempts.find_one({"_id": "127.0.0.1|admin"}) is not None
 
 
 def test_login_correcto_limpia_contador(client, db):
@@ -74,7 +82,7 @@ def test_guard_revalida_red_en_cada_request(client, db):
 def test_next_externo_se_ignora(client):
     response = client.post(
         "/login?next=//evil.example",
-        data={"password": ADMIN_PASSWORD},
+        data={"username": "admin", "password": ADMIN_PASSWORD},
         environ_base={"REMOTE_ADDR": "127.0.0.1"},
     )
     assert response.status_code == 302
@@ -84,7 +92,7 @@ def test_next_externo_se_ignora(client):
 def test_next_interno_se_respeta(client):
     response = client.post(
         "/login?next=/users",
-        data={"password": ADMIN_PASSWORD},
+        data={"username": "admin", "password": ADMIN_PASSWORD},
         environ_base={"REMOTE_ADDR": "127.0.0.1"},
     )
     assert response.status_code == 302
@@ -101,5 +109,85 @@ def test_logout_limpia_sesion(client):
 
 def test_csrf_protege_post_sin_token(config, db):
     protected = create_app(config=config, db=db)
-    response = protected.test_client().post("/login", data={"password": ADMIN_PASSWORD})
+    response = protected.test_client().post(
+        "/login", data={"username": "admin", "password": ADMIN_PASSWORD}
+    )
     assert response.status_code == 400
+
+
+def _create_user(db, username="operador1"):
+    users_service.create_user(db, username=username, password=USER_PASSWORD)
+
+
+def test_login_usuario_normal(client, db):
+    _create_user(db)
+    response = _post_login(client, password=USER_PASSWORD, username="operador1")
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/dashboard")
+
+    dashboard = client.get("/dashboard")
+    assert dashboard.status_code == 200
+    body = dashboard.get_data(as_text=True)
+    assert "operador1" in body
+    assert "rol user" in body
+    assert "Gestionar" not in body
+
+
+def test_usuario_normal_puede_entrar_desde_fuera_de_local_net(client, db):
+    _create_user(db)
+    response = _post_login(client, password=USER_PASSWORD, username="operador1", ip=OUTSIDE_IP)
+    assert response.status_code == 302
+
+
+def test_usuario_deshabilitado_no_entra(client, db):
+    _create_user(db)
+    users_service.toggle_enabled(db, "operador1")
+    response = _post_login(client, password=USER_PASSWORD, username="operador1")
+    assert response.status_code == 403
+    assert "deshabilitada" in response.get_data(as_text=True)
+    assert db.audit_log.find_one({"action": "login", "result": "disabled"}) is not None
+
+
+def test_usuario_password_incorrecta(client, db):
+    _create_user(db)
+    response = _post_login(client, password="otra-clave-larga", username="operador1")
+    assert response.status_code == 401
+    assert "Credenciales incorrectas" in response.get_data(as_text=True)
+
+
+def test_usuario_inexistente(client):
+    response = _post_login(client, password=USER_PASSWORD, username="fantasma")
+    assert response.status_code == 401
+
+
+def test_usuario_no_puede_gestionar_cuentas(client, db):
+    _create_user(db)
+    _post_login(client, password=USER_PASSWORD, username="operador1")
+
+    assert client.get("/users").status_code == 403
+    assert client.post("/users", data={"username": "otro", "password": USER_PASSWORD}).status_code == 403
+    denied_htmx = client.post("/users/operador1/toggle", headers={"HX-Request": "true"})
+    assert denied_htmx.status_code == 403
+
+
+def test_bloqueo_por_usuario_no_afecta_al_admin(client, db):
+    _create_user(db)
+    for _ in range(5):
+        assert _post_login(client, password="mala", username="operador1").status_code == 401
+    assert _post_login(client, password="mala", username="operador1").status_code == 429
+    assert _post_login(client).status_code == 302
+    assert db.login_attempts.find_one({"_id": "127.0.0.1|operador1"}) is not None
+
+
+def test_deshabilitar_cuenta_corta_su_sesion_activa(client, db):
+    _create_user(db)
+    assert _post_login(client, password=USER_PASSWORD, username="operador1").status_code == 302
+    assert client.get("/dashboard").status_code == 200
+
+    users_service.toggle_enabled(db, "operador1")
+
+    denied = client.get("/dashboard")
+    assert denied.status_code == 403
+    assert "ya no está activa" in denied.get_data(as_text=True)
+    assert db.audit_log.find_one({"action": "session.guard", "result": "disabled_or_missing"}) is not None
+    assert client.get("/dashboard").status_code == 302

@@ -11,6 +11,10 @@ User=@SERVICE_USER@
 Group=@SERVICE_GROUP@
 WorkingDirectory=@APP_DIR@
 EnvironmentFile=@ENV_FILE@
+# Gunicorn 27 crea un control socket; sin esto usa $HOME/.gunicorn (no escribible).
+RuntimeDirectory=bind-manager-web
+RuntimeDirectoryMode=0750
+Environment=XDG_RUNTIME_DIR=/run/bind-manager-web
 ExecStart=@VENV_DIR@/bin/gunicorn -c @APP_DIR@/deploy/gunicorn.conf.py wsgi:app
 Restart=on-failure
 RestartSec=3

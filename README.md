@@ -3,9 +3,16 @@
 GUI web para gestionar servicios publicados desde `127.0.0.1` hacia `0.0.0.0`
 mediante un proxy reverso transparente.
 
-**Estado: fase 1.** Solo GUI: autenticación del usuario `admin`, guard de red,
-gestión de usuarios y auditoría. El proxy-engine es un proceso independiente
-(fase 2) y comparte únicamente MongoDB con la GUI.
+**Estado: fase 1.** GUI con autenticación de `admin` y de cuentas normales,
+guard de red para `admin`, gestión de usuarios y auditoría. El proxy-engine es
+un proceso independiente (fase 2) y comparte únicamente MongoDB con la GUI.
+
+Roles:
+
+| Rol | Acceso |
+|---|---|
+| `admin` | Dashboard y gestión de usuarios. Solo desde `LOCAL_NET`. |
+| `user` | Solo dashboard. Sin gestión de cuentas. |
 
 ## Arquitectura en una frase
 
@@ -114,10 +121,13 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
 
 - `admin` vive en el entorno, no en MongoDB: no se puede borrar ni filtrar su hash.
 - El nombre `admin` está reservado y el CRUD lo rechaza.
-- Login y **cada request** revalidan que la IP de origen siga en `LOCAL_NET`.
+- Las cuentas normales se autentican contra MongoDB con hash scrypt; una cuenta
+  deshabilitada no puede iniciar sesión.
+- `LOCAL_NET` restringe **solo** al usuario `admin`. Las cuentas normales no.
+- Login y **cada request** de `admin` revalidan que la IP de origen siga en `LOCAL_NET`.
 - `X-Forwarded-For` se ignora salvo que la conexión venga de `TRUSTED_PROXIES`.
-- Bloqueo temporal por IP tras `LOGIN_MAX_ATTEMPTS` fallos (contador en MongoDB,
-  consistente entre workers).
+- Bloqueo temporal por **IP + usuario** tras `LOGIN_MAX_ATTEMPTS` fallos (contador
+  en MongoDB, consistente entre workers y sin bloquear a otros usuarios del NAT).
 - CSRF en todos los `POST`.
 - Contraseñas de usuarios con hash scrypt (`werkzeug.security`).
 - Eventos de login y guard de red en `audit_log`.
@@ -133,8 +143,11 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
   Ponlo en `false` mientras pruebes sin TLS.
 - **503 al abrir usuarios o iniciar sesión:** MongoDB no responde. Revisa
   `MONGO_HOST`, credenciales y el servicio `mongod`.
-- **403 al entrar:** tu IP de origen no está en `LOCAL_NET`. La lista admite
-  varios CIDR separados por comas.
+- **403 al entrar:** tu IP de origen no está en `LOCAL_NET` (solo aplica a `admin`).
+  La lista admite varios CIDR separados por comas.
+- **`Control server error: Permission denied`:** Gunicorn intenta usar
+  `$HOME/.gunicorn`. Arranca con `XDG_RUNTIME_DIR` escribible o usa la unidad
+  systemd, que ya crea `/run/bind-manager-web`.
 
 ## Tests
 

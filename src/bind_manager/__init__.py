@@ -18,6 +18,7 @@ from bind_manager.config import Config, get_config
 from bind_manager.net import cidr, client_ip
 from bind_manager.shared import errors
 from bind_manager.storage import ensure_indexes
+from bind_manager.users import repository as users_repository
 
 SESSION_HOURS = 8
 MAX_CONTENT_LENGTH = 256 * 1024
@@ -77,47 +78,68 @@ def _root():
 
 
 def _register_network_guard(app: Flask, cfg: Config) -> None:
-    """Revalida en CADA request que el admin siga en LOCAL_NET.
+    """Revalida la sesión en cada request.
 
-    Motivo: una sesión válida robada desde otra red no debe servir.
+    Admin: la IP de origen debe seguir en LOCAL_NET.
+    Usuario: la cuenta debe existir y seguir habilitada.
     """
 
+    def _deny_session(reason: str):
+        if request.headers.get("HX-Request") == "true":
+            response = Response(status=403)
+            response.headers["HX-Redirect"] = url_for("auth.login")
+            return response
+        return render_template("errors/403.html", reason=reason), 403
+
     @app.before_request
-    def _enforce_admin_network():
+    def _enforce_session_validity():
         if request.endpoint in PUBLIC_ENDPOINTS:
             return None
         identity = session.get("identity")
-        if not identity or identity.get("role") != "admin":
+        if not identity:
             return None
 
+        db = app.extensions["db"]
         ip = client_ip.resolve_client_ip(
             request.remote_addr,
             request.headers.get("X-Forwarded-For"),
             cfg.trusted_proxies,
         )
-        if ip is not None and cidr.ip_in_networks(ip, cfg.local_nets):
-            return None
 
+        if identity.get("role") == "admin":
+            if ip is not None and cidr.ip_in_networks(ip, cfg.local_nets):
+                return None
+            session.clear()
+            audit.record(
+                db,
+                actor=identity.get("username", "admin"),
+                action="session.guard",
+                target=request.path,
+                result="denied_network",
+                src_ip=ip,
+            )
+            app.logger.warning(
+                "auth.session rechazada usuario=admin src_ip=%s ruta=%s motivo=fuera_de_local_net",
+                ip,
+                request.path,
+            )
+            return _deny_session("El usuario admin solo puede operar desde la red local configurada.")
+
+        user = users_repository.get_user(db, identity.get("username", ""))
+        if user is not None and user.get("enabled", True):
+            return None
         session.clear()
         audit.record(
-            app.extensions["db"],
-            actor=identity.get("username", "admin"),
+            db,
+            actor=identity.get("username", "anonimo"),
             action="session.guard",
             target=request.path,
-            result="denied_network",
+            result="disabled_or_missing",
             src_ip=ip,
         )
         app.logger.warning(
-            "auth.session rechazada src_ip=%s ruta=%s motivo=fuera_de_local_net", ip, request.path
+            "auth.session rechazada usuario=%s ruta=%s motivo=cuenta_inactiva",
+            identity.get("username"),
+            request.path,
         )
-        if request.headers.get("HX-Request") == "true":
-            response = Response(status=403)
-            response.headers["HX-Redirect"] = url_for("auth.login")
-            return response
-        return (
-            render_template(
-                "errors/403.html",
-                reason="El usuario admin solo puede operar desde la red local configurada.",
-            ),
-            403,
-        )
+        return _deny_session("La cuenta ya no está activa. Vuelve a iniciar sesión.")
