@@ -91,6 +91,20 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
 - Contraseñas de usuarios con hash scrypt (`werkzeug.security`).
 - Eventos de login y guard de red en `audit_log`.
 
+## Solución de problemas
+
+- **El puerto no cambia después de editar `.env`:** una variable exportada en la
+  shell tiene prioridad sobre `.env`. Ejecuta `unset APP_PORT APP_BIND_HOST` o
+  abre un terminal nuevo. Gunicorn avisa al arrancar cuando detecta el desajuste.
+- **`Permission denied` al arrancar:** `APP_PORT` es menor que 1024. Usa un
+  puerto >= 1024 o concede `CAP_NET_BIND_SERVICE` (la unidad systemd ya lo hace).
+- **Login en bucle:** `APP_COOKIE_SECURE=true` sobre HTTP impide guardar la cookie.
+  Ponlo en `false` mientras pruebes sin TLS.
+- **503 al abrir usuarios o iniciar sesión:** MongoDB no responde. Revisa
+  `MONGO_HOST`, credenciales y el servicio `mongod`.
+- **403 al entrar:** tu IP de origen no está en `LOCAL_NET`. La lista admite
+  varios CIDR separados por comas.
+
 ## Tests
 
 ```bash

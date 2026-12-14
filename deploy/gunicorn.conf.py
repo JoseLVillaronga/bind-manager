@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -20,7 +20,35 @@ sys.path.insert(0, str(ROOT / "src"))
 
 load_dotenv(ROOT / ".env")
 
-bind = f"{os.getenv('APP_BIND_HOST', '0.0.0.0')}:{os.getenv('APP_PORT', '8080')}"
+bind_host = os.getenv("APP_BIND_HOST", "0.0.0.0")
+bind_port_raw = os.getenv("APP_PORT", "8080")
+
+# Diagnóstico: una variable exportada en la shell gana a .env (override=False).
+file_values = dotenv_values(ROOT / ".env")
+for key in ("APP_BIND_HOST", "APP_PORT"):
+    env_value = os.getenv(key)
+    file_value = file_values.get(key)
+    if env_value and file_value and str(env_value) != str(file_value):
+        print(
+            f"bind-manager: {key}={env_value} (entorno) difiere de .env={file_value}. "
+            "El entorno tiene prioridad; ejecuta 'unset " + key + "' para que mande .env.",
+            file=sys.stderr,
+        )
+
+try:
+    bind_port = int(bind_port_raw)
+except ValueError:
+    bind_port = 0
+
+if 0 < bind_port < 1024 and os.geteuid() != 0:
+    print(
+        f"bind-manager: APP_PORT={bind_port} es privilegiado (<1024). "
+        "Usa un puerto >=1024 o concede CAP_NET_BIND_SERVICE "
+        "(systemd: AmbientCapabilities=CAP_NET_BIND_SERVICE).",
+        file=sys.stderr,
+    )
+
+bind = f"{bind_host}:{bind_port_raw}"
 worker_class = "gthread"
 workers = int(os.getenv("GUNICORN_WORKERS", "2"))
 threads = int(os.getenv("GUNICORN_THREADS", "4"))
