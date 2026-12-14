@@ -40,7 +40,16 @@ def test_config_valida_campos_y_defaults():
     assert cfg.proxy_connect_timeout == 5
     assert cfg.proxy_max_connections == 100
     assert cfg.proxy_retry_seconds == 30
+    assert cfg.auto_block_enabled is True
+    assert cfg.auto_block_threshold == 10
+    assert cfg.auto_block_window_seconds == 60
+    assert cfg.auto_block_seconds == 900
     assert cfg.session_cookie_name == "bind_manager_8080_session"
+
+
+def test_auto_block_threshold_invalido_falla():
+    with pytest.raises(ConfigError, match="AUTO_BLOCK_THRESHOLD"):
+        load_config(env(AUTO_BLOCK_THRESHOLD="2"))
 
 
 def test_nombre_cookie_configurable():

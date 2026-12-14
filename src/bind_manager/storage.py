@@ -11,3 +11,9 @@ def ensure_indexes(db) -> None:
     db.audit_log.create_index([("created_at", -1)])
     db.login_attempts.create_index("expires_at", expireAfterSeconds=0)
     db.proxy_bindings_state.create_index([("updated_at", -1)])
+    db.ip_rules.create_index(
+        [("scope", 1), ("binding_name", 1), ("kind", 1), ("cidr", 1), ("source", 1)],
+        unique=True,
+    )
+    db.ip_rules.create_index("expires_at", expireAfterSeconds=0)
+    db.ip_rules.create_index([("source", 1), ("enabled", 1)])

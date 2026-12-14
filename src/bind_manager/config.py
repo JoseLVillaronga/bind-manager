@@ -52,6 +52,10 @@ class Config:
     proxy_connect_timeout: int
     proxy_max_connections: int
     proxy_retry_seconds: int
+    auto_block_enabled: bool
+    auto_block_threshold: int
+    auto_block_window_seconds: int
+    auto_block_seconds: int
 
 
 def _required(env: Mapping[str, str], key: str) -> str:
@@ -154,6 +158,10 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         proxy_connect_timeout=_integer(source, "PROXY_CONNECT_TIMEOUT", 5, 1, 60),
         proxy_max_connections=_integer(source, "PROXY_MAX_CONNECTIONS", 100, 1, 10000),
         proxy_retry_seconds=_integer(source, "PROXY_RETRY_SECONDS", 30, 5, 3600),
+        auto_block_enabled=_boolean(source, "AUTO_BLOCK_ENABLED", True),
+        auto_block_threshold=_integer(source, "AUTO_BLOCK_THRESHOLD", 10, 3, 1000),
+        auto_block_window_seconds=_integer(source, "AUTO_BLOCK_WINDOW_SECONDS", 60, 10, 3600),
+        auto_block_seconds=_integer(source, "AUTO_BLOCK_SECONDS", 900, 60, 86400),
     )
 
 

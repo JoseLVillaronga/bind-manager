@@ -56,6 +56,31 @@ def test_engine_arranca_y_detiene_bindings(db):
     asyncio.run(scenario())
 
 
+def test_auto_bloqueo_persiste_regla(db):
+    async def scenario():
+        engine = ProxyEngine(
+            db,
+            poll_seconds=1,
+            auto_block_enabled=True,
+            auto_block_threshold=2,
+            auto_block_window_seconds=60,
+            auto_block_seconds=900,
+        )
+        assert engine.policy.register_failure("203.0.113.9") is False
+        assert engine.policy.register_failure("203.0.113.9") is True
+
+        await engine.reconcile_once()
+        rule = db.ip_rules.find_one({"source": "auto", "cidr": "203.0.113.9/32"})
+        assert rule is not None
+        assert rule["kind"] == "deny"
+        assert rule["expires_at"] is not None
+        assert engine.policy.evaluate("203.0.113.9", "web").allowed is False
+
+        await engine.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_engine_registra_error_de_bind(db):
     occupied = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     occupied.bind(("127.0.0.1", 0))

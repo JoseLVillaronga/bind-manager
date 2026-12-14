@@ -24,6 +24,10 @@ def main() -> int:
         connect_timeout=cfg.proxy_connect_timeout,
         max_connections=cfg.proxy_max_connections,
         retry_seconds=cfg.proxy_retry_seconds,
+        auto_block_enabled=cfg.auto_block_enabled,
+        auto_block_threshold=cfg.auto_block_threshold,
+        auto_block_window_seconds=cfg.auto_block_window_seconds,
+        auto_block_seconds=cfg.auto_block_seconds,
     )
     try:
         asyncio.run(engine.run())

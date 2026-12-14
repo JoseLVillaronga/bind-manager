@@ -3,10 +3,10 @@
 GUI web para gestionar servicios publicados desde `127.0.0.1` hacia `0.0.0.0`
 mediante un proxy reverso transparente.
 
-**Estado: fase 2.** GUI con autenticación de `admin` y de cuentas normales,
-guard de red para `admin`, gestión de usuarios, auditoría y publicación de
-puertos con un motor de relay independiente. Solo MongoDB se comparte entre
-ambos procesos.
+**Estado: fase 3.** GUI con autenticación de `admin` y de cuentas normales,
+guard de red para `admin`, gestión de usuarios, publicación de puertos con motor
+de relay independiente, y listas de IP con bloqueo automático. Solo MongoDB se
+comparte entre los procesos.
 
 Roles:
 
@@ -22,7 +22,7 @@ Dos procesos, una base de datos:
 | Proceso | Responsabilidad | Tecnología |
 |---|---|---|
 | `web` | GUI, autenticación, CRUD de usuarios y bindings | Gunicorn (`gthread`) + Flask |
-| `proxy-engine` | Listeners TCP públicos y relay por binding | Proceso único asyncio (systemd) |
+| `proxy-engine` | Listeners TCP públicos, relay y filtrado de IPs | Proceso único asyncio (systemd) |
 | `mongod` | Estado compartido | MongoDB |
 
 Regla: el proxy **nunca** corre dentro de Gunicorn. El filtrado de IPs se
@@ -79,6 +79,40 @@ python -m bind_manager.proxy
 El motor es un proceso aparte. En producción se supervisa con systemd; en
 desarrollo se arranca con `python -m bind_manager.proxy`.
 
+## Listas de IP y auto-bloqueo
+
+En **Listas de IP** (solo `admin`) se crean reglas manuales:
+
+| Campo | Valores |
+|---|---|
+| Ámbito | `global` o `binding` |
+| Tipo | `allow` o `deny` |
+| CIDR | red válida, IPv4 o IPv6 |
+| Caducidad | minutos; `0` = permanente |
+
+Precedencia aplicada en el relay:
+
+1. `allow` manual → permite.
+2. `deny` manual → bloquea.
+3. `deny` automático → bloquea.
+4. Sin coincidencias → permite.
+
+El motor carga las reglas junto con los bindings y las aplica antes de abrir la
+conexión al backend. Cada bloqueo suma `hits` y deja un log `proxy.bloquear` con
+IP, binding y motivo.
+
+Auto-bloqueo: tras **10 fallos de backend en 60 s** desde la misma IP, el motor
+crea una regla `deny` global de 15 minutos (`source=auto`), visible y revocable
+desde la GUI. Umbrales configurables con `AUTO_BLOCK_*`.
+
+Notas:
+
+- El bloqueo ocurre **tras aceptar el TCP** y antes de conectar al backend; el
+  puerto sigue aceptando la conexión y la cierra. No se modifican reglas de kernel.
+- El backend sigue viendo `127.0.0.1`; la IP real se evalúa en el relay.
+- Deshabilitar `AUTO_BLOCK_ENABLED` no borra las reglas automáticas existentes;
+  revócalas desde la GUI.
+
 ## Instalación como servicio (systemd)
 
 Instalador idempotente. Instala la GUI y el motor de proxy. No sobrescribe un
@@ -133,6 +167,10 @@ enciérralo entre comillas dobles: systemd y python-dotenv las eliminan.
 | `PROXY_CONNECT_TIMEOUT` | no (5) | Timeout al conectar al backend local |
 | `PROXY_MAX_CONNECTIONS` | no (100) | Conexiones simultáneas por binding |
 | `PROXY_RETRY_SECONDS` | no (30) | Reintento tras fallo de bind |
+| `AUTO_BLOCK_ENABLED` | no (`true`) | Activa el auto-bloqueo por fallos |
+| `AUTO_BLOCK_THRESHOLD` | no (10) | Fallos necesarios para bloquear |
+| `AUTO_BLOCK_WINDOW_SECONDS` | no (60) | Ventana de conteo de fallos |
+| `AUTO_BLOCK_SECONDS` | no (900) | Duración del bloqueo automático |
 | `MONGO_USER` / `MONGO_PASS` | sí | Credenciales MongoDB |
 | `MONGO_HOST` | sí | `host[:puerto]` |
 | `MONGO_DB` | sí | Base de datos |
@@ -162,6 +200,10 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
 - `local_host` debe ser loopback; se rechazan bindings a sí mismos y el uso del
   puerto de la GUI como puerto público.
 - El relay limita conexiones simultáneas y aplica timeout al backend.
+- Las reglas de IP se evalúan en el relay antes de conectar al backend; los
+  bloqueos suman `hits` y se registran en el log.
+- El auto-bloqueo crea reglas `deny` globales temporales, auditables y revocables.
+- El filtrado no modifica el firewall del host.
 
 ## Solución de problemas
 
@@ -197,6 +239,10 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
   conexión. Comprueba `ss -ltn` y el estado del binding.
 - **El cambio tarda en aplicarse:** el motor reconcilia cada
   `PROXY_POLL_SECONDS`. Revisa el heartbeat en el dashboard.
+- **Una IP aparece bloqueada:** revisa **Listas de IP**; las reglas `automática`
+  se revocan con el botón. En el log del motor busca `proxy.bloquear` con la IP.
+- **Auto-bloqueo demasiado agresivo:** sube `AUTO_BLOCK_THRESHOLD`, baja
+  `AUTO_BLOCK_WINDOW_SECONDS` o desactiva `AUTO_BLOCK_ENABLED` y reinicia el motor.
 
 ## Tests
 
@@ -216,6 +262,7 @@ src/bind_manager/
 ├── users/             # repositorio, servicio, rutas
 ├── bindings/          # modelo, servicio, repositorio y rutas de puertos
 ├── proxy/             # motor asyncio, relay y entrypoint
+├── policy/            # reglas de IP, evaluador y auto-bloqueo
 ├── dashboard/
 ├── net/               # CIDR y resolución de IP real
 ├── audit/             # audit_log

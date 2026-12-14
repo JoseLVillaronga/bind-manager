@@ -7,6 +7,7 @@ import contextlib
 import logging
 
 from bind_manager.bindings.models import Binding
+from bind_manager.policy.evaluator import AccessPolicy
 
 BUFFER_SIZE = 65536
 
@@ -20,11 +21,14 @@ class BindingListener:
         *,
         connect_timeout: float = 5.0,
         max_connections: int = 100,
+        policy: AccessPolicy | None = None,
     ) -> None:
         self.binding = binding
         self.connect_timeout = connect_timeout
         self.max_connections = max_connections
+        self.policy = policy or AccessPolicy(auto_block_enabled=False)
         self.connections = 0
+        self.blocked = 0
         self.bytes_client_to_backend = 0
         self.bytes_backend_to_client = 0
         self.last_error: str | None = None
@@ -80,6 +84,21 @@ class BindingListener:
         self.connections = 0
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        peer = writer.get_extra_info("peername")
+        ip = peer[0] if isinstance(peer, (tuple, list)) and peer else None
+
+        decision = self.policy.evaluate(ip, self.binding.name)
+        if not decision.allowed:
+            self.blocked += 1
+            self._log.info(
+                "proxy.bloquear binding=%s ip=%s motivo=%s",
+                self.binding.name,
+                ip,
+                decision.reason,
+            )
+            self._close(writer)
+            return
+
         if self.connections >= self.max_connections:
             self.last_error = f"límite de conexiones alcanzado ({self.max_connections})"
             self._close(writer)
@@ -98,6 +117,12 @@ class BindingListener:
             self.last_error = (
                 f"backend {self.binding.local_host}:{self.binding.local_port}: {type(exc).__name__}"
             )
+            if self.policy.register_failure(ip):
+                self._log.warning(
+                    "proxy.autobloqueo ip=%s binding=%s motivo=fallos_consecutivos",
+                    ip,
+                    self.binding.name,
+                )
             self._close(writer)
             self.connections = max(0, self.connections - 1)
             if task is not None:
