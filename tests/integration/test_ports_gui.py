@@ -168,3 +168,78 @@ def test_muestra_error_de_binding(client, db):
     body = client.get("/ports").get_data(as_text=True)
     assert "EADDRINUSE" in body
     assert "error" in body
+
+
+def test_muestra_motor_detenido_cuando_stopped_true(client, db):
+    _login_admin(client)
+    repository.save_engine_state(
+        db,
+        {"pid": 4242, "last_seen": utcnow(), "listening": 0, "total": 0, "stopped": True},
+    )
+    assert "motor detenido" in client.get("/ports").get_data(as_text=True)
+
+
+def test_binding_listening_con_error_transitorio_sigue_publicado(client, db):
+    _login_admin(client)
+    _create(client)
+    document = db.port_bindings.find_one({"name": "web-interna"})
+    repository.save_engine_state(
+        db,
+        {"pid": 4242, "last_seen": utcnow(), "listening": 1, "total": 1, "stopped": False},
+    )
+    repository.save_binding_state(
+        db,
+        {
+            "_id": str(document["_id"]),
+            "name": "web-interna",
+            "listening": True,
+            "error": "backend 127.0.0.1:8000: ConnectionRefusedError",
+        },
+    )
+    body = client.get("/ports").get_data(as_text=True)
+    assert "publicado" in body
+    assert "ConnectionRefusedError" in body
+
+
+def test_eliminar_binding_borra_reglas_de_ese_binding(client, db):
+    _login_admin(client)
+    _create(client, name="web-a", public_port="18081")
+    _create(client, name="web-b", public_port="18082")
+    client.post(
+        "/security",
+        data={
+            "scope": "binding",
+            "binding_name": "web-a",
+            "kind": "deny",
+            "cidr": "203.0.113.1/32",
+            "reason": "solo a",
+            "expires_minutes": "0",
+        },
+    )
+    client.post(
+        "/security",
+        data={
+            "scope": "binding",
+            "binding_name": "web-b",
+            "kind": "deny",
+            "cidr": "203.0.113.2/32",
+            "reason": "solo b",
+            "expires_minutes": "0",
+        },
+    )
+    client.post(
+        "/security",
+        data={
+            "scope": "global",
+            "binding_name": "",
+            "kind": "deny",
+            "cidr": "203.0.113.3/32",
+            "reason": "global",
+            "expires_minutes": "0",
+        },
+    )
+
+    assert client.post("/ports/web-a/delete").status_code == 302
+    assert db.ip_rules.find_one({"scope": "binding", "binding_name": "web-a"}) is None
+    assert db.ip_rules.find_one({"scope": "binding", "binding_name": "web-b"}) is not None
+    assert db.ip_rules.find_one({"scope": "global"}) is not None

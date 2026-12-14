@@ -191,3 +191,23 @@ def test_deshabilitar_cuenta_corta_su_sesion_activa(client, db):
     assert "ya no está activa" in denied.get_data(as_text=True)
     assert db.audit_log.find_one({"action": "session.guard", "result": "disabled_or_missing"}) is not None
     assert client.get("/dashboard").status_code == 302
+
+
+def test_fallo_tras_lockout_expirado_reinicia_contador(client, db):
+    from datetime import timedelta
+
+    from bind_manager.shared.clock import utcnow
+
+    for _ in range(5):
+        assert _post_login(client, password="mala").status_code == 401
+    assert _post_login(client, password="mala").status_code == 429
+
+    db.login_attempts.update_one(
+        {"_id": "127.0.0.1|admin"},
+        {"$set": {"locked_until": utcnow() - timedelta(seconds=1)}},
+    )
+    assert _post_login(client, password="mala").status_code == 401
+    doc = db.login_attempts.find_one({"_id": "127.0.0.1|admin"})
+    assert doc["failures"] == 1
+    assert "locked_until" not in doc
+    assert _post_login(client, password="mala").status_code == 401

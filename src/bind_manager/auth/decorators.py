@@ -52,7 +52,7 @@ def admin_required(view):
             return (
                 render_template(
                     "errors/403.html",
-                    reason="Solo el usuario admin puede gestionar cuentas.",
+                    reason="Solo el usuario admin puede acceder a esta sección.",
                 ),
                 403,
             )

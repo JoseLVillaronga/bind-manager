@@ -6,6 +6,7 @@ from pymongo.errors import DuplicateKeyError
 
 from bind_manager.bindings import models, repository
 from bind_manager.bindings.models import BindingError
+from bind_manager.policy import repository as policy_repository
 from bind_manager.shared.clock import utcnow
 
 __all__ = ["BindingError", "create_binding", "delete_binding", "toggle_binding"]
@@ -66,3 +67,4 @@ def toggle_binding(db, name: str) -> dict:
 def delete_binding(db, name: str) -> None:
     if not repository.delete_binding(db, name):
         raise BindingError(f"El binding '{name}' no existe.")
+    policy_repository.delete_rules_for_binding(db, name)

@@ -143,3 +143,16 @@ def test_crear_anonimo_redirige_a_login(client, db):
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]
     assert db.users.count_documents({}) == 0
+
+
+def test_operaciones_usuario_registran_auditoria(client, db):
+    _login(client)
+    assert _create(client, username="operador1").status_code == 302
+    assert client.post("/users/operador1/toggle").status_code == 302
+    assert client.post("/users/operador1/delete").status_code == 302
+
+    assert db.audit_log.find_one({"action": "user.create", "target": "operador1"}) is not None
+    toggle_log = db.audit_log.find_one({"action": "user.toggle", "target": "operador1"})
+    assert toggle_log is not None
+    assert toggle_log["detail"] == {"enabled": False}
+    assert db.audit_log.find_one({"action": "user.delete", "target": "operador1"}) is not None

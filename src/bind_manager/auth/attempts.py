@@ -40,18 +40,33 @@ def register_failure(
     lockout_seconds: int,
     now: datetime | None = None,
 ) -> int:
-    """Suma un fallo. WHEN llega a max_attempts THEN fija locked_until."""
+    """Suma un fallo. WHEN llega a max_attempts THEN fija locked_until.
+
+    Si un bloqueo anterior ya expiró, reinicia la cuenta en este fallo.
+    """
     moment = _now(now)
-    doc = db[COLLECTION].find_one_and_update(
-        {"_id": key},
-        {
-            "$inc": {"failures": 1},
-            "$set": {"updated_at": moment, "expires_at": moment + timedelta(seconds=lockout_seconds * 4)},
-        },
-        upsert=True,
-        return_document=ReturnDocument.AFTER,
-    )
-    failures = int(doc.get("failures", 0))
+    expires_at = moment + timedelta(seconds=lockout_seconds * 4)
+    existing = db[COLLECTION].find_one({"_id": key})
+    if existing and existing.get("locked_until") and existing["locked_until"] <= moment:
+        db[COLLECTION].update_one(
+            {"_id": key},
+            {
+                "$set": {"failures": 1, "updated_at": moment, "expires_at": expires_at},
+                "$unset": {"locked_until": ""},
+            },
+        )
+        failures = 1
+    else:
+        doc = db[COLLECTION].find_one_and_update(
+            {"_id": key},
+            {
+                "$inc": {"failures": 1},
+                "$set": {"updated_at": moment, "expires_at": expires_at},
+            },
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        failures = int(doc.get("failures", 0))
     if failures >= max_attempts:
         db[COLLECTION].update_one(
             {"_id": key},

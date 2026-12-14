@@ -30,6 +30,12 @@ def delete_rule(db, rule_id: str) -> bool:
     return db[COLLECTION].delete_one({"_id": object_id}).deleted_count == 1
 
 
+def delete_rules_for_binding(db, binding_name: str) -> int:
+    return db[COLLECTION].delete_many(
+        {"scope": "binding", "binding_name": binding_name}
+    ).deleted_count
+
+
 def increment_hits(db, deltas: dict[str, int]) -> None:
     operations = []
     for rule_id, delta in deltas.items():

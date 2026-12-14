@@ -26,8 +26,14 @@ TONES = {
 
 def engine_info(db, *, stale_seconds: int = ENGINE_STALE_SECONDS) -> dict:
     document = repository.get_engine_state(db)
-    if not document:
-        return {"alive": False, "pid": None, "last_seen": None, "listening": 0, "total": 0}
+    if not document or document.get("stopped"):
+        return {
+            "alive": False,
+            "pid": document.get("pid") if document else None,
+            "last_seen": document.get("last_seen") if document else None,
+            "listening": 0,
+            "total": 0,
+        }
     last_seen = document.get("last_seen")
     alive = bool(last_seen and (utcnow() - last_seen).total_seconds() <= stale_seconds)
     return {
@@ -46,10 +52,10 @@ def binding_status(binding: dict, state: dict | None, engine_alive: bool) -> dic
         code = "engine_down"
     elif state is None:
         code = "pending"
-    elif state.get("error"):
-        code = "error"
     elif state.get("listening"):
         code = "published"
+    elif state.get("error"):
+        code = "error"
     else:
         code = "pending"
     return {
