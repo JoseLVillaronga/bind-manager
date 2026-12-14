@@ -1,0 +1,13 @@
+{% extends "base_plain.html" %}
+{% block title %}No encontrado · bind-manager{% endblock %}
+{% block content %}
+<section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 text-center sm:p-8">
+  <p class="text-xs uppercase tracking-widest text-slate-400">404</p>
+  <h1 class="mt-2 text-lg font-semibold">Ruta no encontrada</h1>
+  <p class="mt-2 text-sm text-slate-400">La dirección solicitada no existe en esta aplicación.</p>
+  <a href="{{ url_for('root') }}"
+     class="mt-6 inline-flex rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:border-slate-500">
+    Ir al inicio
+  </a>
+</section>
+{% endblock %}

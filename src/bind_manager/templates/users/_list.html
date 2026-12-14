@@ -1,0 +1,19 @@
+<section class="space-y-3">
+  <div class="flex items-center justify-between">
+    <h2 class="text-sm font-semibold text-slate-300">Cuentas</h2>
+    <span class="text-xs text-slate-500">{{ users|length }} en total</span>
+  </div>
+
+  {% if users %}
+  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    {% for user in users %}
+    {% include "users/_card.html" %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 px-5 py-10 text-center">
+    <p class="text-sm text-slate-300">Todavía no hay usuarios.</p>
+    <p class="mt-1 text-xs text-slate-500">El usuario admin se define por entorno y no aparece en esta lista.</p>
+  </div>
+  {% endif %}
+</section>

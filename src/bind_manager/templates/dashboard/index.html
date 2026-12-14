@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · bind-manager{% endblock %}
+{% block content %}
+<div class="space-y-6">
+
+  <header class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">Dashboard</h1>
+      <p class="mt-1 text-sm text-slate-400">
+        Estado de la GUI. El proxy-engine es un proceso separado (fase 2) y solo comparte MongoDB.
+      </p>
+    </div>
+    <span class="inline-flex w-fit items-center gap-2 rounded-full border border-sky-500/30 bg-sky-950/40 px-3 py-1 text-xs text-sky-200">
+      <span class="h-1.5 w-1.5 rounded-full bg-sky-400"></span> GUI activa
+    </span>
+  </header>
+
+  <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <p class="text-xs uppercase tracking-wide text-slate-500">Usuarios</p>
+      <p class="mt-2 text-3xl font-semibold tabular-nums">{{ users_count }}</p>
+      <a href="{{ url_for('users.index') }}" class="mt-3 inline-block text-xs text-sky-300 hover:text-sky-200">Gestionar</a>
+    </article>
+
+    <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-2">
+        <p class="text-xs uppercase tracking-wide text-slate-500">Bindings de puertos</p>
+        <span class="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">fase 2</span>
+      </div>
+      <p class="mt-2 text-3xl font-semibold tabular-nums text-slate-500">—</p>
+      <p class="mt-3 text-xs text-slate-500">Aún no hay servicios 127.0.0.1 publicados.</p>
+    </article>
+
+    <article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:col-span-2 xl:col-span-1">
+      <div class="flex items-start justify-between gap-2">
+        <p class="text-xs uppercase tracking-wide text-slate-500">Proxy-engine</p>
+        <span class="rounded-full border border-amber-500/40 bg-amber-950/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-200">no iniciado</span>
+      </div>
+      <p class="mt-2 text-sm text-slate-300">Sin proceso supervisor.</p>
+      <p class="mt-3 text-xs text-slate-500">Se desplegará como unidad independiente, no dentro de Gunicorn.</p>
+    </article>
+  </section>
+
+  <section class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <h2 class="text-sm font-semibold text-slate-200">Contexto de ejecución</h2>
+    <dl class="mt-4 grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-slate-500">Red de administración</dt>
+        <dd class="mt-1 font-mono text-slate-200">{{ local_nets }}</dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-slate-500">Base de datos</dt>
+        <dd class="mt-1 font-mono text-slate-200">{{ mongo_db }}</dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-slate-500">Sesión</dt>
+        <dd class="mt-1 text-slate-200">{{ session.identity.username }} · rol {{ session.identity.role }}</dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-slate-500">Usuario admin</dt>
+        <dd class="mt-1 text-slate-300">Definido por entorno</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
+    <h2 class="text-sm font-semibold text-slate-200">Hoja de ruta</h2>
+    <ol class="mt-4 space-y-3 text-sm">
+      <li class="flex gap-3">
+        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-sky-500/40 bg-sky-950/50 text-xs text-sky-200">1</span>
+        <div>
+          <p class="text-slate-200">GUI + autenticación admin</p>
+          <p class="text-xs text-slate-500">Activo: login por LOCAL_NET, usuarios y auditoría.</p>
+        </div>
+      </li>
+      <li class="flex gap-3">
+        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-slate-700 text-xs text-slate-400">2</span>
+        <div>
+          <p class="text-slate-300">Bindings y proxy-engine</p>
+          <p class="text-xs text-slate-500">Proceso independiente con sockets públicos y estado en MongoDB.</p>
+        </div>
+      </li>
+      <li class="flex gap-3">
+        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-slate-700 text-xs text-slate-400">3</span>
+        <div>
+          <p class="text-slate-300">Listas de IP y detección automática</p>
+          <p class="text-xs text-slate-500">Filtrado en el relay, que es quien ve la IP real del cliente.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+</div>
+{% endblock %}

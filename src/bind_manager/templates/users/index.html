@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Usuarios · bind-manager{% endblock %}
+{% block content %}
+<div class="space-y-6" x-data="{ formOpen: {{ 'true' if error else 'false' }} }">
+
+  <header class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">Usuarios</h1>
+      <p class="mt-1 text-sm text-slate-400">
+        El nombre <span class="font-mono text-slate-200">admin</span> está reservado: no se puede crear ni eliminar.
+      </p>
+    </div>
+    <button type="button" @click="formOpen = !formOpen"
+            class="w-full rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 sm:w-auto">
+      Nuevo usuario
+    </button>
+  </header>
+
+  <section x-show="formOpen" x-cloak class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <h2 class="text-sm font-semibold text-slate-200">Crear usuario</h2>
+
+    {% if error %}
+    <p class="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-100" role="alert">
+      {{ error }}
+    </p>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('users.create') }}" class="mt-4 grid gap-4 sm:grid-cols-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label for="username" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Usuario</label>
+        <input id="username" name="username" type="text" required minlength="3" maxlength="32"
+               pattern="[a-z0-9][a-z0-9._-]{2,31}" value="{{ form.username }}" autocomplete="off"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+        <p class="mt-1 text-xs text-slate-500">3-32 caracteres: a-z, 0-9, punto, guion y guion bajo.</p>
+      </div>
+      <div>
+        <label for="password" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Contraseña</label>
+        <input id="password" name="password" type="password" required minlength="12" autocomplete="new-password"
+               class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+        <p class="mt-1 text-xs text-slate-500">Mínimo 12 caracteres.</p>
+      </div>
+      <div class="flex justify-end gap-2 sm:col-span-2">
+        <button type="button" @click="formOpen = false"
+                class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-slate-500 hover:text-white">
+          Cancelar
+        </button>
+        <button type="submit"
+                class="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400">
+          Crear usuario
+        </button>
+      </div>
+    </form>
+  </section>
+
+  {% include "users/_list.html" %}
+</div>
+{% endblock %}

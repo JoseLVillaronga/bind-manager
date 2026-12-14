@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bind-manager"
+version = "0.1.0"
+description = "GUI de gestión de bindings de puertos con proxy reverso transparente"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.1,<4",
+    "gunicorn>=23",
+    "pymongo>=4.10,<5",
+    "python-dotenv>=1.0",
+    "flask-wtf>=1.2,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "mongomock>=4.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+bind_manager = [
+    "templates/*.html",
+    "templates/*/*.html",
+    "static/css/*",
+    "static/js/*",
+    "static/vendor/*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"

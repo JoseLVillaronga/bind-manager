@@ -1,0 +1,110 @@
+"""Validación del entorno: fallo rápido y mensajes accionables."""
+
+from __future__ import annotations
+
+import pytest
+
+from bind_manager.config import ConfigError, load_config
+
+BASE_ENV = {
+    "APP_PORT": "8080",
+    "APP_ADMIN_PASS": "AdminPassDePrueba!",
+    "APP_SECRET_KEY": "x" * 48,
+    "LOCAL_NET": "192.168.1.0/24",
+    "MONGO_USER": "bindmanager",
+    "MONGO_PASS": "p@ss:word",
+    "MONGO_HOST": "mongo",
+    "MONGO_DB": "bind_manager",
+}
+
+
+def env(**overrides):
+    data = dict(BASE_ENV)
+    data.update(overrides)
+    for key, value in overrides.items():
+        if value is None:
+            data.pop(key, None)
+    return data
+
+
+def test_config_valida_campos_y_defaults():
+    cfg = load_config(env())
+    assert cfg.app_port == 8080
+    assert cfg.app_bind_host == "0.0.0.0"
+    assert str(cfg.local_nets[0]) == "192.168.1.0/24"
+    assert cfg.trusted_proxies == ()
+    assert cfg.login_max_attempts == 5
+    assert cfg.login_lockout_seconds == 900
+    assert cfg.cookie_secure is False
+
+
+def test_local_net_admite_lista_cidr():
+    cfg = load_config(env(LOCAL_NET="192.168.1.0/24, 10.0.0.0/8"))
+    assert [str(network) for network in cfg.local_nets] == ["192.168.1.0/24", "10.0.0.0/8"]
+
+
+def test_uri_mongo_escapa_credenciales_y_anade_puerto():
+    cfg = load_config(env())
+    assert cfg.mongo_uri.startswith("mongodb://bindmanager:p%40ss%3Aword@mongo:27017/")
+    assert "authSource=admin" in cfg.mongo_uri
+
+
+def test_uri_mongo_respeta_puerto_explicito():
+    cfg = load_config(env(MONGO_HOST="10.1.2.3:27018"))
+    assert "@10.1.2.3:27018/" in cfg.mongo_uri
+
+
+def test_uri_mongo_rechaza_esquema():
+    with pytest.raises(ConfigError, match="MONGO_HOST"):
+        load_config(env(MONGO_HOST="mongodb://mongo:27017"))
+
+
+@pytest.mark.parametrize(
+    ("key", "match"),
+    [
+        ("APP_SECRET_KEY", "APP_SECRET_KEY"),
+        ("APP_ADMIN_PASS", "APP_ADMIN_PASS"),
+        ("LOCAL_NET", "LOCAL_NET"),
+        ("MONGO_USER", "MONGO_USER"),
+        ("MONGO_DB", "MONGO_DB"),
+    ],
+)
+def test_campos_obligatorios_fallan_con_nombre_exacto(key, match):
+    with pytest.raises(ConfigError, match=match):
+        load_config(env(**{key: None}))
+
+
+def test_secret_key_corta_falla():
+    with pytest.raises(ConfigError, match="mínimo 32"):
+        load_config(env(APP_SECRET_KEY="corta"))
+
+
+def test_local_net_invalida_falla():
+    with pytest.raises(ConfigError, match="CIDR"):
+        load_config(env(LOCAL_NET="no-es-red"))
+
+
+def test_puerto_no_numerico_falla():
+    with pytest.raises(ConfigError, match="APP_PORT"):
+        load_config(env(APP_PORT="ocho"))
+
+
+def test_puerto_fuera_de_rango_falla():
+    with pytest.raises(ConfigError, match="rango"):
+        load_config(env(APP_PORT="70000"))
+
+
+def test_booleano_invalido_falla():
+    with pytest.raises(ConfigError, match="APP_COOKIE_SECURE"):
+        load_config(env(APP_COOKIE_SECURE="quizas"))
+
+
+def test_trusted_proxies_lista_cidr():
+    cfg = load_config(env(TRUSTED_PROXIES="10.0.0.0/8, 192.168.0.0/16"))
+    assert len(cfg.trusted_proxies) == 2
+    assert str(cfg.trusted_proxies[1]) == "192.168.0.0/16"
+
+
+def test_trusted_proxies_invalido_falla():
+    with pytest.raises(ConfigError, match="TRUSTED_PROXIES"):
+        load_config(env(TRUSTED_PROXIES="10.0.0.0/8,no"))

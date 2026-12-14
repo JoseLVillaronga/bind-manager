@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es" class="h-full">
+<head>
+  {% include "partials/head.html" %}
+  <title>{% block title %}bind-manager{% endblock %}</title>
+</head>
+<body class="min-h-full bg-slate-950 text-slate-100 antialiased"
+      hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+<main class="flex min-h-screen items-center justify-center px-4 py-10">
+  <div class="w-full max-w-md">
+    <div class="mb-6 text-center">
+      <p class="text-2xl font-semibold tracking-tight">bind-manager</p>
+      <p class="mt-1 text-sm text-slate-400">Gestión de puertos publicados</p>
+    </div>
+    {% include "partials/flashes.html" %}
+    {% block content %}{% endblock %}
+  </div>
+</main>
+
+<div id="net-error"
+     class="pointer-events-none fixed inset-x-4 bottom-4 z-50 hidden rounded-xl border border-rose-500/40 bg-rose-950/95 px-4 py-3 text-sm text-rose-100 shadow-lg"></div>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

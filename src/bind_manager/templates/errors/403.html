@@ -1,0 +1,13 @@
+{% extends "base_plain.html" %}
+{% block title %}Acceso denegado · bind-manager{% endblock %}
+{% block content %}
+<section class="rounded-2xl border border-rose-500/30 bg-rose-950/40 p-6 text-center sm:p-8">
+  <p class="text-xs uppercase tracking-widest text-rose-300">403</p>
+  <h1 class="mt-2 text-lg font-semibold text-rose-50">Acceso denegado</h1>
+  <p class="mt-2 text-sm text-rose-100/80">{{ reason or 'No tienes permiso para esta operación.' }}</p>
+  <a href="{{ url_for('auth.login') }}"
+     class="mt-6 inline-flex rounded-xl border border-rose-400/40 px-4 py-2 text-sm text-rose-100 hover:border-rose-300">
+    Volver al acceso
+  </a>
+</section>
+{% endblock %}

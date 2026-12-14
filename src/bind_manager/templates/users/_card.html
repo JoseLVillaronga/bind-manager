@@ -1,0 +1,30 @@
+<article data-user-card class="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <p class="truncate font-medium text-slate-100">{{ user.username }}</p>
+      <p class="mt-0.5 text-xs text-slate-500">
+        rol {{ user.get('role', 'user') }}
+        {% if user.get('created_at') %} · alta {{ user.created_at.strftime('%Y-%m-%d') }}{% endif %}
+      </p>
+    </div>
+    <span class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] {{ 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200' if user.get('enabled', True) else 'border-amber-500/40 bg-amber-950/40 text-amber-200' }}">
+      {{ 'activo' if user.get('enabled', True) else 'deshabilitado' }}
+    </span>
+  </div>
+
+  <div class="mt-4 flex flex-wrap gap-2 text-xs">
+    <button type="button"
+            hx-post="{{ url_for('users.toggle', username=user.username) }}"
+            hx-target="closest [data-user-card]" hx-swap="outerHTML"
+            class="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 transition hover:border-sky-500/50 hover:text-white">
+      {{ 'Deshabilitar' if user.get('enabled', True) else 'Habilitar' }}
+    </button>
+    <button type="button"
+            hx-post="{{ url_for('users.delete', username=user.username) }}"
+            hx-target="closest [data-user-card]" hx-swap="outerHTML swap:150ms"
+            hx-confirm="¿Eliminar el usuario {{ user.username }}?"
+            class="rounded-lg border border-rose-500/30 px-3 py-1.5 text-rose-200 transition hover:border-rose-400/60 hover:text-rose-100">
+      Eliminar
+    </button>
+  </div>
+</article>

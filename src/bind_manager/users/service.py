@@ -1,0 +1,69 @@
+"""Reglas de negocio de usuarios."""
+
+from __future__ import annotations
+
+import re
+
+from pymongo.errors import DuplicateKeyError
+from werkzeug.security import generate_password_hash
+
+from bind_manager.auth.identity import RESERVED_USERNAMES
+from bind_manager.users import repository
+
+USERNAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+MIN_PASSWORD_LENGTH = 12
+
+
+class UserError(ValueError):
+    """Error de validación mostrable tal cual al administrador."""
+
+
+def normalize_username(raw: str | None) -> str:
+    return (raw or "").strip().lower()
+
+
+def validate_username(username: str) -> None:
+    if username in RESERVED_USERNAMES:
+        raise UserError("El nombre 'admin' está reservado.")
+    if not USERNAME_PATTERN.match(username):
+        raise UserError(
+            "Usuario inválido: 3-32 caracteres, solo a-z, 0-9, punto, guion y guion bajo; "
+            "debe iniciar con letra o número."
+        )
+
+
+def validate_password(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise UserError(f"Contraseña demasiado corta: mínimo {MIN_PASSWORD_LENGTH} caracteres.")
+
+
+def create_user(db, *, username: str, password: str):
+    normalized = normalize_username(username)
+    validate_username(normalized)
+    validate_password(password or "")
+    if repository.get_user(db, normalized) is not None:
+        raise UserError(f"El usuario '{normalized}' ya existe.")
+    try:
+        return repository.create_user(
+            db,
+            username=normalized,
+            password_hash=generate_password_hash(password),
+        )
+    except DuplicateKeyError as exc:
+        raise UserError(f"El usuario '{normalized}' ya existe.") from exc
+
+
+def toggle_enabled(db, username: str):
+    normalized = normalize_username(username)
+    user = repository.get_user(db, normalized)
+    if user is None:
+        raise UserError(f"El usuario '{normalized}' no existe.")
+    return repository.set_enabled(db, normalized, not user.get("enabled", True))
+
+
+def delete_user(db, username: str) -> None:
+    normalized = normalize_username(username)
+    if normalized in RESERVED_USERNAMES:
+        raise UserError("El usuario 'admin' no se puede eliminar.")
+    if not repository.delete_user(db, normalized):
+        raise UserError(f"El usuario '{normalized}' no existe.")

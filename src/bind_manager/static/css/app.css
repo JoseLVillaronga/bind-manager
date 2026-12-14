@@ -1,0 +1,27 @@
+/* Ajustes mínimos sobre Tailwind. Se cargan siempre después de las utilidades. */
+[x-cloak] {
+  display: none !important;
+}
+
+html {
+  color-scheme: dark;
+  scrollbar-color: #334155 #020617;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(14, 165, 233, 0.35);
+}
+
+/* Evita el zoom automático de iOS en campos de texto. */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
