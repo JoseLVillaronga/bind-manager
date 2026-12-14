@@ -12,8 +12,8 @@ Roles:
 
 | Rol | Acceso |
 |---|---|
-| `admin` | Dashboard, gestión de usuarios y de puertos. Solo desde `LOCAL_NET`. |
-| `user` | Solo dashboard. |
+| `admin` | Dashboard, gestión de usuarios, puertos y listas de IP. Solo desde `LOCAL_NET`. |
+| `user` | Solo dashboard (sin datos internos de red, BD ni PID del motor). |
 
 ## Arquitectura en una frase
 
@@ -26,7 +26,7 @@ Dos procesos, una base de datos:
 | `mongod` | Estado compartido | MongoDB |
 
 Regla: el proxy **nunca** corre dentro de Gunicorn. El filtrado de IPs se
-ejecutará en el relay, que es quien ve la IP real del cliente (fase 3).
+ejecuta en el relay, que es quien ve la IP real del cliente.
 
 ## Requisitos
 
@@ -71,10 +71,10 @@ python -m bind_manager.proxy
 1. El servicio escucha en loopback. Compruébalo con `ss -ltnp | grep 127.0.0.1:8000`.
 2. GUI → **Puertos** → **Nuevo binding**: nombre, `127.0.0.1`, `8000`, `0.0.0.0`, `18080`.
 3. El motor lee MongoDB cada `PROXY_POLL_SECONDS` y abre el listener público.
-4. Estado del binding:
-   - `publicado`: listener abierto y backend accesible.
-   - `error`: la causa aparece en la tarjeta (puerto ocupado, permisos, etc.).
-   - `motor detenido`: no hay heartbeat reciente del proxy-engine.
+4. Estado del binding (actualizado automáticamente en la GUI vía HTMX):
+   - `publicado`: listener abierto (si hubo un fallo puntual de backend, el aviso se muestra en la tarjeta sin perder el estado).
+   - `error`: el listener no pudo abrir el puerto público (puerto ocupado, permisos, etc.).
+   - `motor detenido`: `bind-manager-proxy` detenido limpiamente o sin heartbeat reciente.
 
 El motor es un proceso aparte. En producción se supervisa con systemd; en
 desarrollo se arranca con `python -m bind_manager.proxy`.
@@ -109,7 +109,10 @@ Notas:
 
 - El bloqueo ocurre **tras aceptar el TCP** y antes de conectar al backend; el
   puerto sigue aceptando la conexión y la cierra. No se modifican reglas de kernel.
-- El backend sigue viendo `127.0.0.1`; la IP real se evalúa en el relay.
+- El backend sigue viendo `127.0.0.1`; la IP real se evalúa en el relay (con
+  normalización de direcciones IPv4-mapped IPv6 `::ffff:` en sockets dual-stack).
+- Las IPs cubiertas por una regla `allow` manual no disparan auto-bloqueo.
+- Al eliminar un binding se eliminan también sus reglas `scope="binding"`.
 - Deshabilitar `AUTO_BLOCK_ENABLED` no borra las reglas automáticas existentes;
   revócalas desde la GUI.
 
@@ -175,6 +178,12 @@ enciérralo entre comillas dobles: systemd y python-dotenv las eliminan.
 | `MONGO_HOST` | sí | `host[:puerto]` |
 | `MONGO_DB` | sí | Base de datos |
 | `MONGO_AUTH_SOURCE` | no (`admin`) | Auth source de MongoDB |
+| `GUNICORN_WORKERS` | no (`2`) | Número de workers Gunicorn |
+| `GUNICORN_THREADS` | no (`4`) | Hilos por worker Gunicorn (`gthread`) |
+| `GUNICORN_TIMEOUT` | no (`60`) | Timeout de worker Gunicorn en segundos |
+| `GUNICORN_ACCESS_LOG` | no (`-`) | Destino del log de acceso de Gunicorn |
+| `GUNICORN_ERROR_LOG` | no (`-`) | Destino del log de error de Gunicorn |
+| `GUNICORN_LOG_LEVEL` | no (`info`) | Nivel de log de Gunicorn |
 
 Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exacto.
 
@@ -194,12 +203,14 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
   Las cookies ignoran el puerto: un servicio publicado en el mismo host con una
   cookie `session` genérica sobrescribiría la sesión de la GUI.
 - Contraseñas de usuarios con hash scrypt (`werkzeug.security`).
-- Eventos de login, guard de red y cambios de bindings en `audit_log`.
+- Eventos de login, guard de red, usuarios, bindings y listas de IP en `audit_log`.
 - El motor corre como usuario de sistema sin privilegios. `CAP_NET_BIND_SERVICE`
   solo se concede para publicar puertos < 1024.
-- `local_host` debe ser loopback; se rechazan bindings a sí mismos y el uso del
-  puerto de la GUI como puerto público.
-- El relay limita conexiones simultáneas y aplica timeout al backend.
+- `local_host` debe ser loopback; se rechazan bindings a sí mismos (incluidos
+  wildcard `0.0.0.0`/`::` en el mismo puerto) y el uso del puerto de la GUI como
+  puerto público.
+- El relay limita conexiones simultáneas, aplica timeout al backend y desacopla
+  la E/S de MongoDB del event loop `asyncio`.
 - Las reglas de IP se evalúan en el relay antes de conectar al backend; los
   bloqueos suman `hits` y se registran en el log.
 - El auto-bloqueo crea reglas `deny` globales temporales, auditables y revocables.
@@ -271,14 +282,8 @@ src/bind_manager/
 └── static/            # css, js y vendor local
 ```
 
-## Fase 2 (no incluida)
+## Fuera de alcance actual (posibles fases futuras)
 
-- Modelo `port_bindings` y UI de puertos.
-- `proxy-engine`: relay L4 por binding, sockets propios, estado en MongoDB.
-- Sin privilegios: `CAP_NET_BIND_SERVICE` solo si se publican puertos <1024.
-- PROXY protocol opcional por servicio para conservar la IP del cliente.
-
-## Fase 3 (no incluida)
-
-- Listas blanca/negra manuales.
-- Lista negra temporal automática por eventos de red, evaluada en el relay.
+- PROXY protocol opcional por servicio para conservar la IP del cliente en el backend.
+- Bindings UDP.
+- Edición in-place de bindings/reglas y cambio de contraseña de usuarios.

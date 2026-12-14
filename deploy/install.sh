@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Instalador systemd de la GUI bind-manager.
+# Instalador systemd de bind-manager (GUI web y motor de proxy TCP).
 #
 # WHEN se ejecuta como root en un host con systemd
 # THEN copia el código, crea venv y usuario de sistema, valida el entorno,
-#      instala la unidad y arranca la GUI.
+#      instala las unidades y arranca los servicios.
 #
 # Uso:
 #   sudo deploy/install.sh install
@@ -42,7 +42,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-Instalador systemd de bind-manager (GUI)
+Instalador systemd de bind-manager (GUI y motor de proxy)
 
 Uso:
   sudo deploy/install.sh install [opciones]
@@ -100,7 +100,10 @@ validate_inputs() {
     / | /usr | /usr/local | /etc | /var | /root | /home | /opt) die "APP_DIR inválido: $APP_DIR" ;;
   esac
   case "$APP_DIR" in
-    *'|'* | *$'\n'*) die "APP_DIR no puede contener '|' ni saltos de línea" ;;
+    *'|'* | *'&'* | *$'\n'*) die "APP_DIR no puede contener '|', '&' ni saltos de línea" ;;
+  esac
+  case "$SERVICE_USER$SERVICE_NAME" in
+    *'|'* | *'&'* | *'/'* | *$'\n'*) die "SERVICE_USER y SERVICE_NAME contienen caracteres inválidos" ;;
   esac
   case "$APP_DIR/" in
     "$REPO_DIR/"*) die "--app-dir no puede estar dentro del repositorio ($REPO_DIR)" ;;
@@ -135,8 +138,9 @@ ensure_service_user() {
 sync_code() {
   info "Copiando código a $APP_DIR"
   mkdir -p "$APP_DIR"
-  rsync -a \
+  rsync -a --delete \
     --exclude 'venv' --exclude '.git' --exclude '.env' \
+    --exclude 'build' --exclude 'dist' \
     --exclude '.pytest_cache' --exclude '__pycache__' --exclude '*.egg-info' \
     --exclude 'tests' \
     "$REPO_DIR/" "$APP_DIR/"
@@ -164,7 +168,14 @@ verify_install() {
     || die "Dependencias incompletas en $APP_DIR/venv. Revisa la salida de pip."
   pkg_dir="$("$APP_DIR/venv/bin/python" -c 'import os, bind_manager; print(os.path.dirname(bind_manager.__file__))')" \
     || die "No se pudo localizar bind_manager en $APP_DIR/venv."
-  for rel in config.py auth/routes.py templates/auth/login.html; do
+  for rel in \
+    config.py \
+    auth/routes.py \
+    bindings/routes.py \
+    policy/evaluator.py \
+    proxy/engine.py \
+    templates/auth/login.html \
+    templates/ports/_status_fragment.html; do
     if ! cmp -s "$APP_DIR/src/bind_manager/$rel" "$pkg_dir/$rel"; then
       die "El paquete instalado no coincide con $APP_DIR/src ($rel). Ejecuta de nuevo el instalador."
     fi
@@ -237,6 +248,10 @@ render_proxy_unit() {
     "$PROXY_UNIT_TEMPLATE" >"$PROXY_UNIT_PATH"
   chmod 0644 "$PROXY_UNIT_PATH"
   chown root:root "$PROXY_UNIT_PATH"
+  if command -v systemd-analyze >/dev/null; then
+    systemd-analyze verify "$PROXY_UNIT_PATH" >/dev/null 2>&1 \
+      || warn "systemd-analyze reportó advertencias en $PROXY_UNIT_PATH (se continúa)."
+  fi
 }
 
 health_check() {
@@ -314,7 +329,17 @@ start_proxy() {
 
 print_summary() {
   local port
-  port="$(sed -n 's/^APP_PORT=//p' "$APP_DIR/.env" | head -1)"
+  port="$(
+    "$APP_DIR/venv/bin/python" - "$APP_DIR/.env" <<'PY'
+import os
+import sys
+
+from dotenv import load_dotenv
+
+load_dotenv(sys.argv[1], override=True)
+print(os.getenv("APP_PORT", "8080"))
+PY
+  )"
   [ -n "$port" ] || port="8080"
   cat <<EOF
 
@@ -363,6 +388,9 @@ main() {
   case "$MODE" in
     status)
       systemctl --no-pager --full status "$SERVICE_NAME" || true
+      if [ -f "$PROXY_UNIT_PATH" ]; then
+        systemctl --no-pager --full status "$PROXY_SERVICE_NAME" || true
+      fi
       ;;
     uninstall)
       require_root
