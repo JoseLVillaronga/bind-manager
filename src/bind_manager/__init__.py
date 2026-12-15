@@ -14,6 +14,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from bind_manager.audit import service as audit
+from bind_manager.auth.identity import ADMIN_USERNAME
 from bind_manager.config import Config, get_config
 from bind_manager.net import cidr, client_ip
 from bind_manager.shared import errors
@@ -92,8 +93,9 @@ def _root():
 def _register_network_guard(app: Flask, cfg: Config) -> None:
     """Revalida la sesión en cada request.
 
-    Admin: la IP de origen debe seguir en LOCAL_NET.
-    Usuario: la cuenta debe existir y seguir habilitada.
+    Usuario reservado `admin`: la IP de origen debe seguir en LOCAL_NET.
+    Cuentas de MongoDB (rol `user` o `admin`): la cuenta debe existir, seguir
+    habilitada y su rol en sesión se sincroniza con MongoDB.
     """
 
     def _deny_session(reason: str):
@@ -118,13 +120,13 @@ def _register_network_guard(app: Flask, cfg: Config) -> None:
             cfg.trusted_proxies,
         )
 
-        if identity.get("role") == "admin":
+        if identity.get("username") == ADMIN_USERNAME:
             if ip is not None and cidr.ip_in_networks(ip, cfg.local_nets):
                 return None
             session.clear()
             audit.record(
                 db,
-                actor=identity.get("username", "admin"),
+                actor=ADMIN_USERNAME,
                 action="session.guard",
                 target=request.path,
                 result="denied_network",
@@ -139,6 +141,9 @@ def _register_network_guard(app: Flask, cfg: Config) -> None:
 
         user = users_repository.get_user(db, identity.get("username", ""))
         if user is not None and user.get("enabled", True):
+            current_role = user.get("role", "user")
+            if identity.get("role") != current_role:
+                session["identity"] = {**identity, "role": current_role}
             return None
         session.clear()
         audit.record(

@@ -25,7 +25,7 @@
     </p>
     {% endif %}
 
-    <form method="post" action="{{ url_for('users.create') }}" class="mt-4 grid gap-4 sm:grid-cols-2">
+    <form method="post" action="{{ url_for('users.create') }}" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div>
         <label for="username" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Usuario</label>
@@ -35,12 +35,21 @@
         <p class="mt-1 text-xs text-slate-500">3-32 caracteres: a-z, 0-9, punto, guion y guion bajo.</p>
       </div>
       <div>
+        <label for="role" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Rol</label>
+        <select id="role" name="role"
+                class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+          <option value="user" {{ 'selected' if form.get('role', 'user') == 'user' else '' }}>user</option>
+          <option value="admin" {{ 'selected' if form.get('role') == 'admin' else '' }}>administrador</option>
+        </select>
+        <p class="mt-1 text-xs text-slate-500">user: solo dashboard · administrador: gestión completa.</p>
+      </div>
+      <div>
         <label for="password" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Contraseña</label>
         <input id="password" name="password" type="password" required minlength="12" autocomplete="new-password"
                class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
         <p class="mt-1 text-xs text-slate-500">Mínimo 12 caracteres.</p>
       </div>
-      <div class="flex justify-end gap-2 sm:col-span-2">
+      <div class="flex justify-end gap-2 sm:col-span-2 xl:col-span-3">
         <button type="button" @click="formOpen = false"
                 class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-slate-500 hover:text-white">
           Cancelar

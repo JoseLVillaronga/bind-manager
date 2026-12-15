@@ -1,9 +1,16 @@
-<article data-user-card class="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+{% set is_editing = (edit_username|default('') == user.username) %}
+{% set current_role = (edit_role if is_editing and edit_role|default('') else user.get('role', 'user')) %}
+<article data-user-card
+         x-data="{ editing: {{ 'true' if is_editing else 'false' }} }"
+         class="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
   <div class="flex items-start justify-between gap-3">
     <div class="min-w-0">
       <p class="truncate font-medium text-slate-100">{{ user.username }}</p>
       <p class="mt-0.5 text-xs text-slate-500">
-        rol {{ user.get('role', 'user') }}
+        rol
+        <span class="{{ 'font-medium text-sky-300' if user.get('role') == 'admin' else '' }}">
+          {{ 'administrador' if user.get('role') == 'admin' else user.get('role', 'user') }}
+        </span>
         {% if user.get('created_at') %} · alta {{ user.created_at.strftime('%Y-%m-%d') }}{% endif %}
       </p>
     </div>
@@ -13,6 +20,10 @@
   </div>
 
   <div class="mt-4 flex flex-wrap gap-2 text-xs">
+    <button type="button" @click="editing = !editing"
+            class="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 transition hover:border-sky-500/50 hover:text-white">
+      Editar
+    </button>
     <button type="button"
             hx-post="{{ url_for('users.toggle', username=user.username) }}"
             hx-target="closest [data-user-card]" hx-swap="outerHTML"
@@ -27,4 +38,39 @@
       Eliminar
     </button>
   </div>
+
+  <form x-show="editing" x-cloak
+        method="post" action="{{ url_for('users.edit', username=user.username) }}"
+        class="mt-4 space-y-3 border-t border-slate-800 pt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if is_editing and edit_error %}
+    <p class="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-100" role="alert">
+      {{ edit_error }}
+    </p>
+    {% endif %}
+    <div>
+      <label for="role-{{ user.username }}" class="block text-[11px] font-medium uppercase tracking-wide text-slate-400">Rol</label>
+      <select id="role-{{ user.username }}" name="role"
+              class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+        <option value="user" {{ 'selected' if current_role == 'user' else '' }}>user</option>
+        <option value="admin" {{ 'selected' if current_role == 'admin' else '' }}>administrador</option>
+      </select>
+    </div>
+    <div>
+      <label for="password-{{ user.username }}" class="block text-[11px] font-medium uppercase tracking-wide text-slate-400">Nueva contraseña (opcional)</label>
+      <input id="password-{{ user.username }}" name="password" type="password" minlength="12"
+             autocomplete="new-password" placeholder="Vacío para mantener actual"
+             class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-100 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30">
+    </div>
+    <div class="flex justify-end gap-2 text-xs">
+      <button type="button" @click="editing = false"
+              class="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 hover:border-slate-500 hover:text-white">
+        Cancelar
+      </button>
+      <button type="submit"
+              class="rounded-lg bg-sky-500 px-3 py-1.5 font-semibold text-slate-950 transition hover:bg-sky-400">
+        Guardar
+      </button>
+    </div>
+  </form>
 </article>

@@ -156,3 +156,88 @@ def test_operaciones_usuario_registran_auditoria(client, db):
     assert toggle_log is not None
     assert toggle_log["detail"] == {"enabled": False}
     assert db.audit_log.find_one({"action": "user.delete", "target": "operador1"}) is not None
+
+
+def test_crear_usuario_con_rol_admin(client, db):
+    _login(client)
+    response = client.post(
+        "/users",
+        data={"username": "gestor1", "password": STRONG_PASSWORD, "role": "admin"},
+    )
+    assert response.status_code == 302
+    user = db.users.find_one({"username": "gestor1"})
+    assert user is not None
+    assert user["role"] == "admin"
+    assert db.audit_log.find_one({"action": "user.create", "target": "gestor1"})["detail"] == {
+        "role": "admin"
+    }
+
+
+def test_crear_usuario_con_rol_invalido_rechazado(client, db):
+    _login(client)
+    response = client.post(
+        "/users",
+        data={"username": "gestor1", "password": STRONG_PASSWORD, "role": "superroot"},
+    )
+    assert response.status_code == 400
+    assert "Rol inválido" in response.get_data(as_text=True)
+    assert db.users.count_documents({}) == 0
+
+
+def test_editar_usuario_cambia_rol_sin_cambiar_password(client, db):
+    _login(client)
+    _create(client, username="operador1")
+    original_hash = db.users.find_one({"username": "operador1"})["password_hash"]
+
+    response = client.post(
+        "/users/operador1/edit",
+        data={"role": "admin", "password": ""},
+    )
+    assert response.status_code == 302
+    updated = db.users.find_one({"username": "operador1"})
+    assert updated["role"] == "admin"
+    assert updated["password_hash"] == original_hash
+
+    log = db.audit_log.find_one({"action": "user.update", "target": "operador1"})
+    assert log is not None
+    assert log["detail"] == {"role": "admin", "password_changed": False}
+
+
+def test_editar_usuario_cambia_password(client, db):
+    _login(client)
+    _create(client, username="operador1")
+    new_password = "NuevaClaveSegura456!"
+
+    response = client.post(
+        "/users/operador1/edit",
+        data={"role": "user", "password": new_password},
+    )
+    assert response.status_code == 302
+    updated = db.users.find_one({"username": "operador1"})
+    assert check_password_hash(updated["password_hash"], new_password) is True
+
+    log = db.audit_log.find_one({"action": "user.update", "target": "operador1"})
+    assert log["detail"] == {"role": "user", "password_changed": True}
+
+
+def test_editar_usuario_password_corta_y_rol_invalido(client, db):
+    _login(client)
+    _create(client, username="operador1")
+
+    short = client.post("/users/operador1/edit", data={"role": "admin", "password": "corta"})
+    assert short.status_code == 400
+    assert "corta" in short.get_data(as_text=True)
+    assert db.users.find_one({"username": "operador1"})["role"] == "user"
+
+    bad_role = client.post("/users/operador1/edit", data={"role": "otro", "password": ""})
+    assert bad_role.status_code == 400
+    assert "Rol inválido" in bad_role.get_data(as_text=True)
+
+
+def test_editar_admin_reservado_y_usuario_inexistente(client):
+    _login(client)
+    assert client.post("/users/admin/edit", data={"role": "user", "password": ""}).status_code == 400
+    assert (
+        client.post("/users/fantasma/edit", data={"role": "admin", "password": ""}).status_code
+        == 404
+    )

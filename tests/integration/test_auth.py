@@ -235,3 +235,36 @@ def test_dashboard_usuario_normal_no_expone_datos_internos(client, db):
     frag_body = fragment.get_data(as_text=True)
     assert "1 listeners activos" in frag_body
     assert "pid 4242" not in frag_body
+
+
+def test_usuario_mongo_con_rol_admin_opera_desde_fuera_de_local_net(client, db):
+    users_service.create_user(db, username="gestor1", password=USER_PASSWORD, role="admin")
+    response = _post_login(client, password=USER_PASSWORD, username="gestor1", ip=OUTSIDE_IP)
+    assert response.status_code == 302
+
+    assert client.get("/dashboard", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 200
+    assert client.get("/users", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 200
+    assert client.get("/ports", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 200
+    assert client.get("/security", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 200
+
+
+def test_deshabilitar_usuario_mongo_admin_corta_su_sesion(client, db):
+    users_service.create_user(db, username="gestor1", password=USER_PASSWORD, role="admin")
+    assert _post_login(client, password=USER_PASSWORD, username="gestor1", ip=OUTSIDE_IP).status_code == 302
+    assert client.get("/users", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 200
+
+    users_service.toggle_enabled(db, "gestor1")
+    denied = client.get("/users", environ_base={"REMOTE_ADDR": OUTSIDE_IP})
+    assert denied.status_code == 403
+    assert "ya no está activa" in denied.get_data(as_text=True)
+
+
+def test_degradar_usuario_mongo_admin_a_user_revoca_acceso_en_vivo(client, db):
+    users_service.create_user(db, username="gestor1", password=USER_PASSWORD, role="admin")
+    assert _post_login(client, password=USER_PASSWORD, username="gestor1", ip=OUTSIDE_IP).status_code == 302
+    assert client.get("/users", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 200
+
+    users_service.update_user(db, "gestor1", role="user")
+    assert client.get("/users", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 403
+    assert client.get("/ports", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 403
+    assert client.get("/dashboard", environ_base={"REMOTE_ADDR": OUTSIDE_IP}).status_code == 200

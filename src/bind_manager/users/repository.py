@@ -36,6 +36,20 @@ def set_enabled(db, username: str, enabled: bool) -> dict | None:
     return get_user(db, username)
 
 
+def update_user(
+    db,
+    username: str,
+    *,
+    role: str,
+    password_hash: str | None = None,
+) -> dict | None:
+    changes: dict[str, object] = {"role": role, "updated_at": utcnow()}
+    if password_hash is not None:
+        changes["password_hash"] = password_hash
+    db[COLLECTION].update_one({"username": username}, {"$set": changes})
+    return get_user(db, username)
+
+
 def delete_user(db, username: str) -> bool:
     return db[COLLECTION].delete_one({"username": username}).deleted_count == 1
 

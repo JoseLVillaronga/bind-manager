@@ -12,7 +12,7 @@ Roles:
 
 | Rol | Acceso |
 |---|---|
-| `admin` | Dashboard, gestión de usuarios, puertos y listas de IP. Solo desde `LOCAL_NET`. |
+| `admin` | Dashboard, gestión de usuarios (alta, edición de rol/contraseña, toggle y baja), puertos y listas de IP. |
 | `user` | Solo dashboard (sin datos internos de red, BD ni PID del motor). |
 
 ## Arquitectura en una frase
@@ -193,7 +193,7 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
 - El nombre `admin` está reservado y el CRUD lo rechaza.
 - Las cuentas normales se autentican contra MongoDB con hash scrypt; una cuenta
   deshabilitada no puede iniciar sesión.
-- `LOCAL_NET` restringe **solo** al usuario `admin`. Las cuentas normales no.
+- `LOCAL_NET` restringe **solo** al usuario reservado `admin` (definido por entorno). Las cuentas de MongoDB (rol `user` o `admin`) no dependen de `LOCAL_NET` y revalidan estado y rol en cada request.
 - Login y **cada request** de `admin` revalidan que la IP de origen siga en `LOCAL_NET`.
 - `X-Forwarded-For` se ignora salvo que la conexión venga de `TRUSTED_PROXIES`.
 - Bloqueo temporal por **IP + usuario** tras `LOGIN_MAX_ATTEMPTS` fallos (contador
@@ -286,4 +286,4 @@ src/bind_manager/
 
 - PROXY protocol opcional por servicio para conservar la IP del cliente en el backend.
 - Bindings UDP.
-- Edición in-place de bindings/reglas y cambio de contraseña de usuarios.
+- Edición in-place de bindings y reglas de IP.

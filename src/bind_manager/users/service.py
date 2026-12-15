@@ -12,6 +12,8 @@ from bind_manager.users import repository
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
 MIN_PASSWORD_LENGTH = 12
+DEFAULT_ROLE = "user"
+ROLES = frozenset({"admin", "user"})
 
 
 class UserError(ValueError):
@@ -20,6 +22,15 @@ class UserError(ValueError):
 
 def normalize_username(raw: str | None) -> str:
     return (raw or "").strip().lower()
+
+
+def normalize_role(raw: str | None) -> str:
+    return (raw or DEFAULT_ROLE).strip().lower()
+
+
+def validate_role(role: str) -> None:
+    if role not in ROLES:
+        raise UserError("Rol inválido: usa admin o user.")
 
 
 def validate_username(username: str) -> None:
@@ -37,9 +48,11 @@ def validate_password(password: str) -> None:
         raise UserError(f"Contraseña demasiado corta: mínimo {MIN_PASSWORD_LENGTH} caracteres.")
 
 
-def create_user(db, *, username: str, password: str):
+def create_user(db, *, username: str, password: str, role: str = DEFAULT_ROLE):
     normalized = normalize_username(username)
+    normalized_role = normalize_role(role)
     validate_username(normalized)
+    validate_role(normalized_role)
     validate_password(password or "")
     if repository.get_user(db, normalized) is not None:
         raise UserError(f"El usuario '{normalized}' ya existe.")
@@ -48,9 +61,42 @@ def create_user(db, *, username: str, password: str):
             db,
             username=normalized,
             password_hash=generate_password_hash(password),
+            role=normalized_role,
         )
     except DuplicateKeyError as exc:
         raise UserError(f"El usuario '{normalized}' ya existe.") from exc
+
+
+def update_user(
+    db,
+    username: str,
+    *,
+    role: str,
+    password: str | None = None,
+) -> dict:
+    normalized = normalize_username(username)
+    if normalized in RESERVED_USERNAMES:
+        raise UserError("El usuario 'admin' se define por entorno y no se puede editar.")
+    existing = repository.get_user(db, normalized)
+    if existing is None:
+        raise UserError(f"El usuario '{normalized}' no existe.")
+    normalized_role = normalize_role(role)
+    validate_role(normalized_role)
+
+    password_hash = None
+    if password:
+        validate_password(password)
+        password_hash = generate_password_hash(password)
+
+    updated = repository.update_user(
+        db,
+        normalized,
+        role=normalized_role,
+        password_hash=password_hash,
+    )
+    if updated is None:
+        raise UserError(f"El usuario '{normalized}' no existe.")
+    return updated
 
 
 def authenticate(db, username: str, password: str):
