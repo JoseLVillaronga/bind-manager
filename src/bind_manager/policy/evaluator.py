@@ -35,21 +35,27 @@ class AccessPolicy:
         auto_block_threshold: int = 10,
         auto_block_window_seconds: int = 60,
         auto_block_seconds: int = 900,
+        rate_limit_count: int = 0,
+        rate_limit_window_seconds: int = 10,
     ) -> None:
         self.auto_block_enabled = auto_block_enabled
         self.auto_block_threshold = auto_block_threshold
         self.auto_block_window_seconds = auto_block_window_seconds
         self.auto_block_seconds = auto_block_seconds
+        self.rate_limit_count = rate_limit_count
+        self.rate_limit_window_seconds = rate_limit_window_seconds
         self._allow: list[IpRule] = []
         self._deny_manual: list[IpRule] = []
         self._deny_auto: list[IpRule] = []
         self._hits: dict[str, int] = defaultdict(int)
         self._failures: dict[str, deque] = defaultdict(deque)
+        self._rate_hits: dict[str, deque] = defaultdict(deque)
         self._pending_blocks: list[PendingBlock] = []
 
     def replace(self, rules: list[IpRule]) -> None:
         now = utcnow()
         self._prune_failures(now)
+        self._prune_rate_hits(now)
         allow, deny_manual, deny_auto = [], [], []
         for rule in rules:
             if not rule.is_active(now):
@@ -81,6 +87,34 @@ class AccessPolicy:
                 self._record_hit(rule)
                 return Decision(False, f"deny_auto:{rule.cidr}", rule.rule_id)
         return Decision(True, "default")
+
+    def is_allowed(self, ip: str | None, binding_name: str = "") -> bool:
+        """True si la IP coincide con una regla `allow` manual activa."""
+        address = parse_ip(ip)
+        if address is None:
+            return False
+        return self._is_allowed(address, binding_name, utcnow())
+
+    def check_rate_limit(self, ip: str | None, binding_name: str = "") -> bool:
+        """WHEN la IP excede rate_limit_count en la ventana THEN devuelve False y suma fallo."""
+        if self.rate_limit_count <= 0:
+            return True
+        address = parse_ip(ip)
+        if address is None:
+            return False
+        now = utcnow()
+        if self._is_allowed(address, binding_name, now):
+            return True
+        canonical_ip = str(address)
+        cutoff = now - timedelta(seconds=self.rate_limit_window_seconds)
+        window = deque(ts for ts in self._rate_hits[canonical_ip] if ts > cutoff)
+        if len(window) >= self.rate_limit_count:
+            self._rate_hits[canonical_ip] = window
+            self.register_failure(canonical_ip, binding_name)
+            return False
+        window.append(now)
+        self._rate_hits[canonical_ip] = window
+        return True
 
     def register_failure(self, ip: str | None, binding_name: str = "") -> bool:
         """WHEN se alcanza el umbral THEN bloquea en memoria y encola la regla."""
@@ -159,6 +193,16 @@ class AccessPolicy:
         ]
         for ip in stale:
             self._failures.pop(ip, None)
+
+    def _prune_rate_hits(self, now: datetime) -> None:
+        cutoff = now - timedelta(seconds=self.rate_limit_window_seconds)
+        stale = [
+            ip
+            for ip, timestamps in self._rate_hits.items()
+            if not timestamps or timestamps[-1] <= cutoff
+        ]
+        for ip in stale:
+            self._rate_hits.pop(ip, None)
 
     def _is_blocked(self, ip: str) -> bool:
         address = parse_ip(ip)

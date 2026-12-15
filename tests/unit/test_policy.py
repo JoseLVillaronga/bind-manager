@@ -165,3 +165,42 @@ def test_replace_poda_fallos_expirados():
     policy._failures["203.0.113.9"][0] = utcnow() - timedelta(seconds=120)
     policy.replace([])
     assert "203.0.113.9" not in policy._failures
+
+
+def test_rate_limit_rechaza_exceso_y_dispara_autobloqueo():
+    policy = AccessPolicy(
+        auto_block_enabled=True,
+        auto_block_threshold=2,
+        auto_block_window_seconds=60,
+        auto_block_seconds=900,
+        rate_limit_count=2,
+        rate_limit_window_seconds=10,
+    )
+    assert policy.check_rate_limit("203.0.113.9", "web") is True
+    assert policy.check_rate_limit("::ffff:203.0.113.9", "web") is True
+    assert policy.check_rate_limit("203.0.113.9", "web") is False
+    assert policy.peek_auto_blocks() == []
+    assert policy.check_rate_limit("203.0.113.9", "web") is False
+    assert len(policy.peek_auto_blocks()) == 1
+    assert policy.evaluate("203.0.113.9", "web").allowed is False
+
+
+def test_rate_limit_respeta_allow_manual():
+    policy = AccessPolicy(
+        auto_block_enabled=True,
+        auto_block_threshold=1,
+        rate_limit_count=1,
+        rate_limit_window_seconds=10,
+    )
+    policy.replace([rule(rule_id="a1", kind="allow", cidr="203.0.113.9/32")])
+    assert policy.check_rate_limit("203.0.113.9", "web") is True
+    assert policy.check_rate_limit("203.0.113.9", "web") is True
+    assert policy.peek_auto_blocks() == []
+
+
+def test_rate_limit_poda_entradas_expiradas():
+    policy = AccessPolicy(rate_limit_count=5, rate_limit_window_seconds=10)
+    assert policy.check_rate_limit("203.0.113.9", "web") is True
+    policy._rate_hits["203.0.113.9"][0] = utcnow() - timedelta(seconds=30)
+    policy.replace([])
+    assert "203.0.113.9" not in policy._rate_hits

@@ -27,6 +27,9 @@ class ProxyEngine:
         poll_seconds: int = 2,
         connect_timeout: int = 5,
         max_connections: int = 100,
+        max_connections_per_ip: int = 20,
+        rate_limit_count: int = 40,
+        rate_limit_window_seconds: int = 10,
         retry_seconds: int = 30,
         auto_block_enabled: bool = False,
         auto_block_threshold: int = 10,
@@ -38,12 +41,15 @@ class ProxyEngine:
         self.poll_seconds = poll_seconds
         self.connect_timeout = connect_timeout
         self.max_connections = max_connections
+        self.max_connections_per_ip = max_connections_per_ip
         self.retry_seconds = retry_seconds
         self._policy = policy or AccessPolicy(
             auto_block_enabled=auto_block_enabled,
             auto_block_threshold=auto_block_threshold,
             auto_block_window_seconds=auto_block_window_seconds,
             auto_block_seconds=auto_block_seconds,
+            rate_limit_count=rate_limit_count,
+            rate_limit_window_seconds=rate_limit_window_seconds,
         )
         self._listeners: dict[str, BindingListener] = {}
         self._retry_at: dict[str, datetime] = {}
@@ -124,6 +130,7 @@ class ProxyEngine:
                 binding,
                 connect_timeout=self.connect_timeout,
                 max_connections=self.max_connections,
+                max_connections_per_ip=self.max_connections_per_ip,
                 policy=self._policy,
             )
             try:

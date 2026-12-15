@@ -134,3 +134,104 @@ def test_relay_backend_caido_registra_error():
             await listener.stop()
 
     asyncio.run(scenario())
+
+
+def test_relay_limita_conexiones_simultaneas_por_ip():
+    async def scenario():
+        async def echo(reader, writer):
+            while True:
+                data = await reader.read(1024)
+                if not data:
+                    break
+                writer.write(data)
+                await writer.drain()
+            writer.close()
+
+        echo_server = await asyncio.start_server(echo, "127.0.0.1", 0)
+        echo_port = int(echo_server.sockets[0].getsockname()[1])
+        binding = Binding(
+            binding_id="relay-limit",
+            name="limitado",
+            local_host="127.0.0.1",
+            local_port=echo_port,
+            public_host="127.0.0.1",
+            public_port=0,
+        )
+        listener = BindingListener(binding, max_connections=10, max_connections_per_ip=2)
+        await listener.start()
+        try:
+            r1, w1 = await asyncio.open_connection("127.0.0.1", listener.bound_port)
+            w1.write(b"a")
+            await w1.drain()
+            assert await asyncio.wait_for(r1.readexactly(1), timeout=2) == b"a"
+
+            r2, w2 = await asyncio.open_connection("127.0.0.1", listener.bound_port)
+            w2.write(b"b")
+            await w2.drain()
+            assert await asyncio.wait_for(r2.readexactly(1), timeout=2) == b"b"
+
+            r3, w3 = await asyncio.open_connection("127.0.0.1", listener.bound_port)
+            assert await asyncio.wait_for(r3.read(), timeout=2) == b""
+            w3.close()
+
+            w1.close()
+            await w1.wait_closed()
+            await asyncio.sleep(0.05)
+
+            r4, w4 = await asyncio.open_connection("127.0.0.1", listener.bound_port)
+            w4.write(b"c")
+            await w4.drain()
+            assert await asyncio.wait_for(r4.readexactly(1), timeout=2) == b"c"
+            w2.close()
+            w4.close()
+        finally:
+            await listener.stop()
+            echo_server.close()
+            await echo_server.wait_closed()
+
+    asyncio.run(scenario())
+
+
+def test_relay_aplica_rate_limit_por_ip():
+    async def scenario():
+        async def echo(reader, writer):
+            data = await reader.read(16)
+            if data:
+                writer.write(data)
+                await writer.drain()
+            writer.close()
+
+        echo_server = await asyncio.start_server(echo, "127.0.0.1", 0)
+        echo_port = int(echo_server.sockets[0].getsockname()[1])
+        binding = Binding(
+            binding_id="relay-rate",
+            name="rate",
+            local_host="127.0.0.1",
+            local_port=echo_port,
+            public_host="127.0.0.1",
+            public_port=0,
+        )
+        policy = AccessPolicy(rate_limit_count=2, rate_limit_window_seconds=10)
+        listener = BindingListener(binding, policy=policy)
+        await listener.start()
+        try:
+            for payload in (b"1", b"2"):
+                r, w = await asyncio.open_connection("127.0.0.1", listener.bound_port)
+                w.write(payload)
+                await w.drain()
+                assert await asyncio.wait_for(r.readexactly(1), timeout=2) == payload
+                w.close()
+                await w.wait_closed()
+
+            r3, w3 = await asyncio.open_connection("127.0.0.1", listener.bound_port)
+            assert await asyncio.wait_for(r3.read(), timeout=2) == b""
+            w3.close()
+            await asyncio.sleep(0.05)
+        finally:
+            await listener.stop()
+            echo_server.close()
+            await echo_server.wait_closed()
+
+        assert listener.blocked == 1
+
+    asyncio.run(scenario())

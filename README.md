@@ -101,9 +101,13 @@ El motor carga las reglas junto con los bindings y las aplica antes de abrir la
 conexión al backend. Cada bloqueo suma `hits` y deja un log `proxy.bloquear` con
 IP, binding y motivo.
 
-Auto-bloqueo: tras **10 fallos de backend en 60 s** desde la misma IP, el motor
-crea una regla `deny` global de 15 minutos (`source=auto`), visible y revocable
-desde la GUI. Umbrales configurables con `AUTO_BLOCK_*`.
+Auto-bloqueo: tras **10 fallos** (fallos de conexión al backend o excesos de
+rate-limit) en **60 s** desde la misma IP, el motor crea una regla `deny` global
+de 15 minutos (`source=auto`), visible y revocable desde la GUI. Umbrales
+configurables con `AUTO_BLOCK_*`. Además, cada binding limita por defecto a
+**20 conexiones simultáneas por IP** (`PROXY_MAX_CONNECTIONS_PER_IP`) y a
+**40 conexiones nuevas cada 10 s por IP** (`PROXY_RATE_LIMIT_*`); ambos límites
+se desactivan con `0` y eximen a las IPs en lista `allow` manual.
 
 Notas:
 
@@ -169,6 +173,9 @@ enciérralo entre comillas dobles: systemd y python-dotenv las eliminan.
 | `PROXY_POLL_SECONDS` | no (2) | Frecuencia de reconciliación del motor |
 | `PROXY_CONNECT_TIMEOUT` | no (5) | Timeout al conectar al backend local |
 | `PROXY_MAX_CONNECTIONS` | no (100) | Conexiones simultáneas por binding |
+| `PROXY_MAX_CONNECTIONS_PER_IP` | no (20) | Conexiones simultáneas por IP y binding (`0` = sin límite) |
+| `PROXY_RATE_LIMIT_COUNT` | no (40) | Nuevas conexiones permitidas por IP en la ventana (`0` = sin límite) |
+| `PROXY_RATE_LIMIT_WINDOW_SECONDS` | no (10) | Ventana en segundos del rate-limit por IP |
 | `PROXY_RETRY_SECONDS` | no (30) | Reintento tras fallo de bind |
 | `AUTO_BLOCK_ENABLED` | no (`true`) | Activa el auto-bloqueo por fallos |
 | `AUTO_BLOCK_THRESHOLD` | no (10) | Fallos necesarios para bloquear |

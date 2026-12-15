@@ -51,6 +51,9 @@ class Config:
     proxy_poll_seconds: int
     proxy_connect_timeout: int
     proxy_max_connections: int
+    proxy_max_connections_per_ip: int
+    proxy_rate_limit_count: int
+    proxy_rate_limit_window_seconds: int
     proxy_retry_seconds: int
     auto_block_enabled: bool
     auto_block_threshold: int
@@ -157,6 +160,11 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         proxy_poll_seconds=_integer(source, "PROXY_POLL_SECONDS", 2, 1, 60),
         proxy_connect_timeout=_integer(source, "PROXY_CONNECT_TIMEOUT", 5, 1, 60),
         proxy_max_connections=_integer(source, "PROXY_MAX_CONNECTIONS", 100, 1, 10000),
+        proxy_max_connections_per_ip=_integer(source, "PROXY_MAX_CONNECTIONS_PER_IP", 20, 0, 10000),
+        proxy_rate_limit_count=_integer(source, "PROXY_RATE_LIMIT_COUNT", 40, 0, 10000),
+        proxy_rate_limit_window_seconds=_integer(
+            source, "PROXY_RATE_LIMIT_WINDOW_SECONDS", 10, 1, 3600
+        ),
         proxy_retry_seconds=_integer(source, "PROXY_RETRY_SECONDS", 30, 5, 3600),
         auto_block_enabled=_boolean(source, "AUTO_BLOCK_ENABLED", True),
         auto_block_threshold=_integer(source, "AUTO_BLOCK_THRESHOLD", 10, 3, 1000),

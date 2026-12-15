@@ -39,6 +39,9 @@ def test_config_valida_campos_y_defaults():
     assert cfg.proxy_poll_seconds == 2
     assert cfg.proxy_connect_timeout == 5
     assert cfg.proxy_max_connections == 100
+    assert cfg.proxy_max_connections_per_ip == 20
+    assert cfg.proxy_rate_limit_count == 40
+    assert cfg.proxy_rate_limit_window_seconds == 10
     assert cfg.proxy_retry_seconds == 30
     assert cfg.auto_block_enabled is True
     assert cfg.auto_block_threshold == 10
@@ -137,3 +140,21 @@ def test_trusted_proxies_lista_cidr():
 def test_trusted_proxies_invalido_falla():
     with pytest.raises(ConfigError, match="TRUSTED_PROXIES"):
         load_config(env(TRUSTED_PROXIES="10.0.0.0/8,no"))
+
+
+def test_limites_por_ip_configurables_y_validados():
+    cfg = load_config(
+        env(
+            PROXY_MAX_CONNECTIONS_PER_IP="0",
+            PROXY_RATE_LIMIT_COUNT="0",
+            PROXY_RATE_LIMIT_WINDOW_SECONDS="30",
+        )
+    )
+    assert cfg.proxy_max_connections_per_ip == 0
+    assert cfg.proxy_rate_limit_count == 0
+    assert cfg.proxy_rate_limit_window_seconds == 30
+
+    with pytest.raises(ConfigError, match="PROXY_MAX_CONNECTIONS_PER_IP"):
+        load_config(env(PROXY_MAX_CONNECTIONS_PER_IP="-1"))
+    with pytest.raises(ConfigError, match="PROXY_RATE_LIMIT_WINDOW_SECONDS"):
+        load_config(env(PROXY_RATE_LIMIT_WINDOW_SECONDS="0"))

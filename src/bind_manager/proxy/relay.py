@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections import defaultdict
 
 from bind_manager.bindings.models import Binding
+from bind_manager.net.cidr import parse_ip
 from bind_manager.policy.evaluator import AccessPolicy
 
 BUFFER_SIZE = 65536
@@ -21,11 +23,13 @@ class BindingListener:
         *,
         connect_timeout: float = 5.0,
         max_connections: int = 100,
+        max_connections_per_ip: int = 0,
         policy: AccessPolicy | None = None,
     ) -> None:
         self.binding = binding
         self.connect_timeout = connect_timeout
         self.max_connections = max_connections
+        self.max_connections_per_ip = max_connections_per_ip
         self.policy = policy or AccessPolicy(auto_block_enabled=False)
         self.connections = 0
         self.blocked = 0
@@ -35,6 +39,7 @@ class BindingListener:
         self._server: asyncio.AbstractServer | None = None
         self._tasks: set[asyncio.Task] = set()
         self._writers: set[asyncio.StreamWriter] = set()
+        self._connections_by_ip: dict[str, int] = defaultdict(int)
         self._log = logging.getLogger("bind_manager.proxy")
 
     @property
@@ -81,11 +86,14 @@ class BindingListener:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks.clear()
         self._writers.clear()
+        self._connections_by_ip.clear()
         self.connections = 0
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
         ip = peer[0] if isinstance(peer, (tuple, list)) and peer else None
+        parsed_ip = parse_ip(ip)
+        canonical_ip = str(parsed_ip) if parsed_ip is not None else None
 
         decision = self.policy.evaluate(ip, self.binding.name)
         if not decision.allowed:
@@ -99,12 +107,39 @@ class BindingListener:
             await self._close_async(writer)
             return
 
+        if not self.policy.check_rate_limit(ip, self.binding.name):
+            self.blocked += 1
+            self._log.info(
+                "proxy.bloquear binding=%s ip=%s motivo=rate_limit",
+                self.binding.name,
+                canonical_ip or ip,
+            )
+            await self._close_async(writer)
+            return
+
         if self.connections >= self.max_connections:
             self.last_error = f"límite de conexiones alcanzado ({self.max_connections})"
             await self._close_async(writer)
             return
 
+        if (
+            self.max_connections_per_ip > 0
+            and canonical_ip
+            and not self.policy.is_allowed(ip, self.binding.name)
+            and self._connections_by_ip[canonical_ip] >= self.max_connections_per_ip
+        ):
+            self._log.info(
+                "proxy.limitar binding=%s ip=%s motivo=max_connections_per_ip limite=%s",
+                self.binding.name,
+                canonical_ip,
+                self.max_connections_per_ip,
+            )
+            await self._close_async(writer)
+            return
+
         self.connections += 1
+        if canonical_ip:
+            self._connections_by_ip[canonical_ip] += 1
         task = asyncio.current_task()
         if task is not None:
             self._tasks.add(task)
@@ -124,9 +159,7 @@ class BindingListener:
                     self.binding.name,
                 )
             await self._close_async(writer)
-            self.connections = max(0, self.connections - 1)
-            if task is not None:
-                self._tasks.discard(task)
+            self._release_connection(canonical_ip, task)
             return
 
         self.last_error = None
@@ -141,9 +174,18 @@ class BindingListener:
             self._writers.discard(backend_writer)
             await self._close_async(writer)
             await self._close_async(backend_writer)
-            self.connections = max(0, self.connections - 1)
-            if task is not None:
-                self._tasks.discard(task)
+            self._release_connection(canonical_ip, task)
+
+    def _release_connection(self, canonical_ip: str | None, task: asyncio.Task | None) -> None:
+        self.connections = max(0, self.connections - 1)
+        if canonical_ip:
+            remaining = self._connections_by_ip.get(canonical_ip, 0) - 1
+            if remaining <= 0:
+                self._connections_by_ip.pop(canonical_ip, None)
+            else:
+                self._connections_by_ip[canonical_ip] = remaining
+        if task is not None:
+            self._tasks.discard(task)
 
     async def _pump(self, source, destination, *, upload: bool) -> None:
         try:
