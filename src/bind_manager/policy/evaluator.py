@@ -52,6 +52,27 @@ class AccessPolicy:
         self._rate_hits: dict[str, deque] = defaultdict(deque)
         self._pending_blocks: list[PendingBlock] = []
 
+    def configure_auto_block(
+        self,
+        *,
+        enabled: bool,
+        threshold: int,
+        window_seconds: int,
+        block_seconds: int,
+    ) -> None:
+        self.auto_block_enabled = enabled
+        self.auto_block_threshold = threshold
+        self.auto_block_window_seconds = window_seconds
+        self.auto_block_seconds = block_seconds
+        if not enabled:
+            self._failures.clear()
+
+    def configure_rate_limit(self, *, count: int, window_seconds: int) -> None:
+        self.rate_limit_count = count
+        self.rate_limit_window_seconds = window_seconds
+        if count <= 0:
+            self._rate_hits.clear()
+
     def replace(self, rules: list[IpRule]) -> None:
         now = utcnow()
         self._prune_failures(now)

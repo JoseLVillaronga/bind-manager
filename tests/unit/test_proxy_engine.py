@@ -146,3 +146,83 @@ def test_engine_delega_mongo_a_to_thread(db, monkeypatch):
     assert "_sync_flush_and_fetch" in calls
     assert "_sync_persist_states" in calls
     assert "_sync_shutdown_state" in calls
+
+
+def test_engine_aplica_auto_block_desde_bd_sobre_env(db):
+    from bind_manager.policy import settings as policy_settings
+
+    inserted = db.port_bindings.insert_one(
+        {
+            "name": "live-limit",
+            "local_host": "127.0.0.1",
+            "local_port": _free_port(),
+            "public_host": "127.0.0.1",
+            "public_port": _free_port(),
+            "protocol": "tcp",
+            "enabled": True,
+        }
+    )
+    binding_id = str(inserted.inserted_id)
+
+    async def scenario():
+        engine = ProxyEngine(
+            db,
+            poll_seconds=1,
+            max_connections_per_ip=20,
+            rate_limit_count=40,
+            rate_limit_window_seconds=10,
+            retry_seconds=30,
+            auto_block_enabled=True,
+            auto_block_threshold=10,
+            auto_block_window_seconds=60,
+            auto_block_seconds=900,
+        )
+        await engine.reconcile_once()
+        assert engine.policy.auto_block_enabled is True
+        assert engine.policy.auto_block_threshold == 10
+        assert engine.policy.auto_block_window_seconds == 60
+        assert engine.policy.auto_block_seconds == 900
+        assert engine.policy.rate_limit_count == 40
+        assert engine.policy.rate_limit_window_seconds == 10
+        assert engine.max_connections_per_ip == 20
+        assert engine.retry_seconds == 30
+        assert engine.listeners[binding_id].max_connections_per_ip == 20
+
+        policy_settings.save_auto_block_settings(
+            db,
+            enabled=False,
+            threshold=5,
+            window_seconds=30,
+            block_seconds=300,
+            max_connections_per_ip=12,
+            rate_limit_count=25,
+            rate_limit_window_seconds=15,
+            retry_seconds=45,
+            updated_by="admin",
+        )
+        await engine.reconcile_once()
+        assert engine.policy.auto_block_enabled is False
+        assert engine.policy.auto_block_threshold == 5
+        assert engine.policy.auto_block_window_seconds == 30
+        assert engine.policy.auto_block_seconds == 300
+        assert engine.policy.rate_limit_count == 25
+        assert engine.policy.rate_limit_window_seconds == 15
+        assert engine.max_connections_per_ip == 12
+        assert engine.retry_seconds == 45
+        assert engine.listeners[binding_id].max_connections_per_ip == 12
+
+        policy_settings.reset_auto_block_settings(db)
+        await engine.reconcile_once()
+        assert engine.policy.auto_block_enabled is True
+        assert engine.policy.auto_block_threshold == 10
+        assert engine.policy.auto_block_window_seconds == 60
+        assert engine.policy.auto_block_seconds == 900
+        assert engine.policy.rate_limit_count == 40
+        assert engine.policy.rate_limit_window_seconds == 10
+        assert engine.max_connections_per_ip == 20
+        assert engine.retry_seconds == 30
+        assert engine.listeners[binding_id].max_connections_per_ip == 20
+
+        await engine.shutdown()
+
+    asyncio.run(scenario())

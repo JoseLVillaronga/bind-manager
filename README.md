@@ -103,11 +103,14 @@ IP, binding y motivo.
 
 Auto-bloqueo: tras **10 fallos** (fallos de conexión al backend o excesos de
 rate-limit) en **60 s** desde la misma IP, el motor crea una regla `deny` global
-de 15 minutos (`source=auto`), visible y revocable desde la GUI. Umbrales
-configurables con `AUTO_BLOCK_*`. Además, cada binding limita por defecto a
-**20 conexiones simultáneas por IP** (`PROXY_MAX_CONNECTIONS_PER_IP`) y a
-**40 conexiones nuevas cada 10 s por IP** (`PROXY_RATE_LIMIT_*`); ambos límites
-se desactivan con `0` y eximen a las IPs en lista `allow` manual.
+de 15 minutos (`source=auto`), visible y revocable desde la GUI. Todos los
+parámetros `AUTO_BLOCK_*`, `PROXY_MAX_CONNECTIONS_PER_IP`, `PROXY_RATE_LIMIT_*`
+y `PROXY_RETRY_SECONDS` se pueden configurar en vivo desde **Listas de IP** (se
+aplican en ≤ `PROXY_POLL_SECONDS` sin reiniciar el motor; mientras no se guarden
+en MongoDB, se muestran y aplican los valores de `.env`, y siempre se puede
+restablecer a `.env`). Por defecto, cada binding limita a **20 conexiones
+simultáneas por IP** y a **40 conexiones nuevas cada 10 s por IP** (`0` = sin
+límite; las IPs en lista `allow` manual quedan exentas).
 
 Notas:
 
@@ -259,8 +262,9 @@ Sin `.env` válido la aplicación **no arranca**: el error nombra el campo exact
   `PROXY_POLL_SECONDS`. Revisa el heartbeat en el dashboard.
 - **Una IP aparece bloqueada:** revisa **Listas de IP**; las reglas `automática`
   se revocan con el botón. En el log del motor busca `proxy.bloquear` con la IP.
-- **Auto-bloqueo demasiado agresivo:** sube `AUTO_BLOCK_THRESHOLD`, baja
-  `AUTO_BLOCK_WINDOW_SECONDS` o desactiva `AUTO_BLOCK_ENABLED` y reinicia el motor.
+- **Auto-bloqueo demasiado agresivo:** ajústalo en vivo desde **Listas de IP →
+  Auto-bloqueo → Configurar** (o edita `AUTO_BLOCK_*` en `.env` si usas los
+  valores por defecto).
 
 ## Tests
 

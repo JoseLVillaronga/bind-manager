@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Listas de IP · bind-manager{% endblock %}
 {% block content %}
-<div class="space-y-6" x-data="{ formOpen: {{ 'true' if error else 'false' }}, scope: '{{ form.scope }}' }">
+<div class="space-y-6" x-data="{ formOpen: {{ 'true' if error else 'false' }}, scope: '{{ form.scope }}', autoBlockOpen: {{ 'true' if settings_error else 'false' }} }">
 
   <header class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
     <div>
@@ -18,6 +18,131 @@
       Nueva regla
     </button>
   </header>
+
+  <section class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm font-semibold text-slate-200">Auto-bloqueo y límites por IP</h2>
+          <span class="rounded-full border px-2 py-0.5 text-[11px] {{ 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200' if auto_block.enabled else 'border-slate-700 bg-slate-900 text-slate-400' }}">
+            {{ 'activo' if auto_block.enabled else 'desactivado' }}
+          </span>
+          <span class="rounded-full border px-2 py-0.5 text-[11px] {{ 'border-sky-500/40 bg-sky-950/40 text-sky-200' if auto_block.source == 'db' else 'border-slate-700 bg-slate-900 text-slate-400' }}">
+            {{ 'guardado en BD' if auto_block.source == 'db' else 'desde .env' }}
+          </span>
+        </div>
+        <p class="mt-1 text-xs text-slate-400">
+          {{ auto_block.threshold }} fallos en {{ auto_block.window_seconds }} s · bloqueo durante {{ auto_block.block_seconds }} s
+          · máx. {{ auto_block.max_connections_per_ip if auto_block.max_connections_per_ip else 'sin límite' }} conn/IP
+          · tasa {{ (auto_block.rate_limit_count ~ '/' ~ auto_block.rate_limit_window_seconds ~ ' s') if auto_block.rate_limit_count else 'sin límite' }}
+          · reintento {{ auto_block.retry_seconds }} s
+        </p>
+      </div>
+      <button type="button" @click="autoBlockOpen = !autoBlockOpen"
+              class="w-full rounded-xl border border-slate-700 px-4 py-2 text-xs font-medium text-slate-200 transition hover:border-sky-500/50 hover:text-white sm:w-auto">
+        Configurar
+      </button>
+    </div>
+
+    <form x-show="autoBlockOpen" x-cloak
+          method="post" action="{{ url_for('security.update_auto_block') }}"
+          class="mt-4 space-y-4 border-t border-slate-800 pt-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      {% if settings_error %}
+      <p class="rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-100" role="alert">
+        {{ settings_error }}
+      </p>
+      {% endif %}
+
+      <label class="flex items-center gap-3 text-sm text-slate-200">
+        <input id="auto_block_enabled" name="enabled" type="checkbox" value="true"
+               {{ 'checked' if settings_form.enabled else '' }}
+               class="h-4 w-4 rounded border-slate-700 bg-slate-950 text-sky-500 focus:ring-sky-500/40">
+        <span>
+          Activar auto-bloqueo (<span class="font-mono text-xs text-slate-400">AUTO_BLOCK_ENABLED</span>)
+          <span class="ml-1 text-xs text-slate-500">· .env: {{ 'true' if env_auto_block.enabled else 'false' }}</span>
+        </span>
+      </label>
+
+      <div class="grid gap-4 sm:grid-cols-3">
+        <div>
+          <label for="auto_block_threshold" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Umbral de fallos</label>
+          <input id="auto_block_threshold" name="threshold" type="number" required min="3" max="1000"
+                 value="{{ settings_form.threshold }}"
+                 class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500">
+          <p class="mt-1 text-xs text-slate-500">AUTO_BLOCK_THRESHOLD · .env: {{ env_auto_block.threshold }}</p>
+        </div>
+        <div>
+          <label for="auto_block_window_seconds" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Ventana (s)</label>
+          <input id="auto_block_window_seconds" name="window_seconds" type="number" required min="10" max="3600"
+                 value="{{ settings_form.window_seconds }}"
+                 class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500">
+          <p class="mt-1 text-xs text-slate-500">AUTO_BLOCK_WINDOW_SECONDS · .env: {{ env_auto_block.window_seconds }} s</p>
+        </div>
+        <div>
+          <label for="auto_block_seconds" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Duración bloqueo (s)</label>
+          <input id="auto_block_seconds" name="block_seconds" type="number" required min="60" max="86400"
+                 value="{{ settings_form.block_seconds }}"
+                 class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500">
+          <p class="mt-1 text-xs text-slate-500">AUTO_BLOCK_SECONDS · .env: {{ env_auto_block.block_seconds }} s</p>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-800/80 pt-4">
+        <p class="mb-3 text-xs font-medium uppercase tracking-wide text-slate-400">Límites por IP y reintento del proxy</p>
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <label for="proxy_max_connections_per_ip" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Máx. simultáneas / IP</label>
+            <input id="proxy_max_connections_per_ip" name="max_connections_per_ip" type="number" required min="0" max="10000"
+                   value="{{ settings_form.max_connections_per_ip }}"
+                   class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500">
+            <p class="mt-1 text-xs text-slate-500">PROXY_MAX_CONNECTIONS_PER_IP · .env: {{ env_auto_block.max_connections_per_ip }} (0 = sin límite)</p>
+          </div>
+          <div>
+            <label for="proxy_rate_limit_count" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Máx. conexiones / ventana</label>
+            <input id="proxy_rate_limit_count" name="rate_limit_count" type="number" required min="0" max="10000"
+                   value="{{ settings_form.rate_limit_count }}"
+                   class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500">
+            <p class="mt-1 text-xs text-slate-500">PROXY_RATE_LIMIT_COUNT · .env: {{ env_auto_block.rate_limit_count }} (0 = sin límite)</p>
+          </div>
+          <div>
+            <label for="proxy_rate_limit_window_seconds" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Ventana rate-limit (s)</label>
+            <input id="proxy_rate_limit_window_seconds" name="rate_limit_window_seconds" type="number" required min="1" max="3600"
+                   value="{{ settings_form.rate_limit_window_seconds }}"
+                   class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500">
+            <p class="mt-1 text-xs text-slate-500">PROXY_RATE_LIMIT_WINDOW_SECONDS · .env: {{ env_auto_block.rate_limit_window_seconds }} s</p>
+          </div>
+          <div>
+            <label for="proxy_retry_seconds" class="block text-xs font-medium uppercase tracking-wide text-slate-400">Reintento bind (s)</label>
+            <input id="proxy_retry_seconds" name="retry_seconds" type="number" required min="5" max="3600"
+                   value="{{ settings_form.retry_seconds }}"
+                   class="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500">
+            <p class="mt-1 text-xs text-slate-500">PROXY_RETRY_SECONDS · .env: {{ env_auto_block.retry_seconds }} s</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        {% if auto_block.source == 'db' %}
+        <button type="submit"
+                formaction="{{ url_for('security.reset_auto_block') }}"
+                formnovalidate
+                class="mr-auto rounded-xl border border-amber-500/40 px-4 py-2 text-xs text-amber-200 transition hover:border-amber-400 hover:text-amber-100">
+          Usar valores de .env
+        </button>
+        {% endif %}
+        <button type="button" @click="autoBlockOpen = false"
+                class="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-slate-500 hover:text-white">
+          Cancelar
+        </button>
+        <button type="submit"
+                class="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400">
+          Guardar configuración
+        </button>
+      </div>
+    </form>
+  </section>
 
   <section x-show="formOpen" x-cloak class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
     <h2 class="text-sm font-semibold text-slate-200">Crear regla manual</h2>

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
 from bind_manager.audit import service as audit
 from bind_manager.auth.decorators import admin_required
 from bind_manager.bindings import repository as bindings_repository
 from bind_manager.net import client_ip
-from bind_manager.policy import repository, service
+from bind_manager.policy import repository, service, settings
 from bind_manager.shared.clock import utcnow
 
 bp = Blueprint("security", __name__, url_prefix="/security")
@@ -42,7 +42,13 @@ def _src_ip(cfg) -> str | None:
     )
 
 
-def _render_index(error: str | None = None, form: dict | None = None, status_code: int = 200):
+def _render_index(
+    error: str | None = None,
+    form: dict | None = None,
+    settings_error: str | None = None,
+    settings_form: dict | None = None,
+    status_code: int = 200,
+):
     db = _db()
     cfg = _cfg()
     now = utcnow()
@@ -52,6 +58,18 @@ def _render_index(error: str | None = None, form: dict | None = None, status_cod
         if expires_at is not None and expires_at <= now:
             continue
         rules.append({**document, "_id": str(document["_id"])})
+    env_auto_block = settings.from_config(cfg)
+    auto_block = settings.resolve_auto_block_settings(db, env_auto_block)
+    effective_settings_form = settings_form or {
+        "enabled": auto_block.enabled,
+        "threshold": str(auto_block.threshold),
+        "window_seconds": str(auto_block.window_seconds),
+        "block_seconds": str(auto_block.block_seconds),
+        "max_connections_per_ip": str(auto_block.max_connections_per_ip),
+        "rate_limit_count": str(auto_block.rate_limit_count),
+        "rate_limit_window_seconds": str(auto_block.rate_limit_window_seconds),
+        "retry_seconds": str(auto_block.retry_seconds),
+    }
     return (
         render_template(
             "security/index.html",
@@ -59,6 +77,10 @@ def _render_index(error: str | None = None, form: dict | None = None, status_cod
             bindings=bindings_repository.list_bindings(db),
             error=error,
             form=form or DEFAULT_FORM,
+            auto_block=auto_block,
+            env_auto_block=env_auto_block,
+            settings_form=effective_settings_form,
+            settings_error=settings_error,
             poll_seconds=cfg.proxy_poll_seconds,
         ),
         status_code,
@@ -124,4 +146,92 @@ def delete(rule_id: str):
     )
     if request.headers.get("HX-Request") == "true":
         return ""
+    return redirect(url_for("security.index"))
+
+
+@bp.post("/auto-block")
+@admin_required
+def update_auto_block():
+    db = _db()
+    cfg = _cfg()
+    env_defaults = settings.from_config(cfg)
+    enabled = "enabled" in request.form and request.form.get("enabled") not in {"", "0", "false", "off"}
+    threshold = request.form.get("threshold", "")
+    window_seconds = request.form.get("window_seconds", "")
+    block_seconds = request.form.get("block_seconds", "")
+    max_connections_per_ip = request.form.get(
+        "max_connections_per_ip", str(env_defaults.max_connections_per_ip)
+    )
+    rate_limit_count = request.form.get(
+        "rate_limit_count", str(env_defaults.rate_limit_count)
+    )
+    rate_limit_window_seconds = request.form.get(
+        "rate_limit_window_seconds", str(env_defaults.rate_limit_window_seconds)
+    )
+    retry_seconds = request.form.get("retry_seconds", str(env_defaults.retry_seconds))
+    try:
+        saved = settings.save_auto_block_settings(
+            db,
+            enabled=enabled,
+            threshold=threshold,
+            window_seconds=window_seconds,
+            block_seconds=block_seconds,
+            max_connections_per_ip=max_connections_per_ip,
+            rate_limit_count=rate_limit_count,
+            rate_limit_window_seconds=rate_limit_window_seconds,
+            retry_seconds=retry_seconds,
+            updated_by=_actor(),
+        )
+    except service.RuleError as exc:
+        return _render_index(
+            settings_error=str(exc),
+            settings_form={
+                "enabled": enabled,
+                "threshold": threshold,
+                "window_seconds": window_seconds,
+                "block_seconds": block_seconds,
+                "max_connections_per_ip": max_connections_per_ip,
+                "rate_limit_count": rate_limit_count,
+                "rate_limit_window_seconds": rate_limit_window_seconds,
+                "retry_seconds": retry_seconds,
+            },
+            status_code=400,
+        )
+    audit.record(
+        db,
+        actor=_actor(),
+        action="auto_block.update",
+        target="auto_block",
+        result="allowed",
+        src_ip=_src_ip(cfg),
+        detail={
+            "enabled": saved.enabled,
+            "threshold": saved.threshold,
+            "window_seconds": saved.window_seconds,
+            "block_seconds": saved.block_seconds,
+            "max_connections_per_ip": saved.max_connections_per_ip,
+            "rate_limit_count": saved.rate_limit_count,
+            "rate_limit_window_seconds": saved.rate_limit_window_seconds,
+            "retry_seconds": saved.retry_seconds,
+        },
+    )
+    flash("Configuración de auto-bloqueo y límites guardada.", "ok")
+    return redirect(url_for("security.index"))
+
+
+@bp.post("/auto-block/reset")
+@admin_required
+def reset_auto_block():
+    db = _db()
+    cfg = _cfg()
+    settings.reset_auto_block_settings(db)
+    audit.record(
+        db,
+        actor=_actor(),
+        action="auto_block.reset",
+        target="auto_block",
+        result="allowed",
+        src_ip=_src_ip(cfg),
+    )
+    flash("Auto-bloqueo restablecido a los valores de .env.", "ok")
     return redirect(url_for("security.index"))

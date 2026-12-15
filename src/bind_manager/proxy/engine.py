@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from bind_manager.bindings import repository
 from bind_manager.bindings.models import Binding, BindingError
 from bind_manager.policy import repository as policy_repository
+from bind_manager.policy import settings as policy_settings
 from bind_manager.policy.evaluator import AccessPolicy, PendingBlock
 from bind_manager.policy.models import IpRule
 from bind_manager.proxy.relay import BindingListener
@@ -43,6 +44,17 @@ class ProxyEngine:
         self.max_connections = max_connections
         self.max_connections_per_ip = max_connections_per_ip
         self.retry_seconds = retry_seconds
+        self._auto_block_defaults = policy_settings.AutoBlockSettings(
+            enabled=auto_block_enabled,
+            threshold=auto_block_threshold,
+            window_seconds=auto_block_window_seconds,
+            block_seconds=auto_block_seconds,
+            max_connections_per_ip=max_connections_per_ip,
+            rate_limit_count=rate_limit_count,
+            rate_limit_window_seconds=rate_limit_window_seconds,
+            retry_seconds=retry_seconds,
+            source="env",
+        )
         self._policy = policy or AccessPolicy(
             auto_block_enabled=auto_block_enabled,
             auto_block_threshold=auto_block_threshold,
@@ -91,12 +103,28 @@ class ProxyEngine:
         blocks = self._policy.peek_auto_blocks()
         hits = self._policy.take_hits()
         try:
-            rules, documents = await asyncio.to_thread(self._sync_flush_and_fetch, blocks, hits)
+            rules, documents, auto_block = await asyncio.to_thread(
+                self._sync_flush_and_fetch, blocks, hits
+            )
         except Exception:
             self._policy.restore_hits(hits)
             raise
         if blocks:
             self._policy.clear_auto_blocks(len(blocks))
+        self._policy.configure_auto_block(
+            enabled=auto_block.enabled,
+            threshold=auto_block.threshold,
+            window_seconds=auto_block.window_seconds,
+            block_seconds=auto_block.block_seconds,
+        )
+        self._policy.configure_rate_limit(
+            count=auto_block.rate_limit_count,
+            window_seconds=auto_block.rate_limit_window_seconds,
+        )
+        self.max_connections_per_ip = auto_block.max_connections_per_ip
+        self.retry_seconds = auto_block.retry_seconds
+        for listener in self._listeners.values():
+            listener.max_connections_per_ip = self.max_connections_per_ip
         self._policy.replace(rules)
 
         desired: dict[str, Binding] = {}
@@ -228,14 +256,17 @@ class ProxyEngine:
 
     def _sync_flush_and_fetch(
         self, blocks: list[PendingBlock], hits: dict[str, int]
-    ) -> tuple[list[IpRule], list[dict]]:
+    ) -> tuple[list[IpRule], list[dict], policy_settings.AutoBlockSettings]:
         if not self._indexes_ensured:
             ensure_indexes(self._db)
             self._indexes_ensured = True
         self._sync_write_policy(blocks, hits)
         rules = [IpRule.from_document(document) for document in policy_repository.list_rules(self._db)]
         documents = repository.list_bindings(self._db)
-        return rules, documents
+        auto_block = policy_settings.resolve_auto_block_settings(
+            self._db, self._auto_block_defaults
+        )
+        return rules, documents, auto_block
 
     def _sync_persist_states(
         self,
